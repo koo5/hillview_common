@@ -40,10 +40,10 @@ export type SceneLayers = {
 
 /** bare ground first (the operator, 2026-11-01): the atlas's points stand on it, and the surface model's roofs and
  * canopy would stand in their way */
-export function defaultLayers(channels: readonly string[], atlasMiB: number = DEFAULT_WORLD_POINT_MIB): SceneLayers {
+export function defaultLayers(channels: readonly string[]): SceneLayers {
 	return { terrain: 'bare', terrainShown: true, ortho: true, models: true, osmBuildings: true, osmRoads: true, osmWalls: true,
 		osmWater: true,
-		atlas: channels[0] ?? null, atlasMiB, atlasSizing: initialPointSizing(), cameras: false, names: true, readout: false };
+		atlas: channels[0] ?? null, atlasMiB: DEFAULT_WORLD_POINT_MIB, atlasSizing: initialPointSizing(), cameras: false, names: true, readout: false };
 }
 
 /**
@@ -57,9 +57,8 @@ export function groundSources(layers: Pick<SceneLayers, 'ortho'>, urls: { tileUr
 	return { tileUrl: urls?.tileUrl, orthoUrl: layers.ortho ? urls?.orthoUrl : undefined };
 }
 
-/** `atlasMiB` is the host's default budget, for a viewer who has not chosen one */
-export function readLayers(saved: string | null, channels: readonly string[], atlasMiB: number = DEFAULT_WORLD_POINT_MIB): SceneLayers {
-	const d = defaultLayers(channels, atlasMiB);
+export function readLayers(saved: string | null, channels: readonly string[]): SceneLayers {
+	const d = defaultLayers(channels);
 	let v: Partial<Record<keyof SceneLayers, unknown>> = {};
 	try {
 		const parsed: unknown = saved === null ? null : JSON.parse(saved);

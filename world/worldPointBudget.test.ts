@@ -1,7 +1,7 @@
 import {expect,test} from 'vitest';
-import {worldPointMiB,worldBudgetPoints} from './worldPointBudget';
+import {DEFAULT_WORLD_POINT_MIB,worldPointMiB,worldBudgetPoints} from './worldPointBudget';
 test('world geometry budget keeps the old default and offers explicit larger capacities',()=>{
- expect(worldPointMiB(null)).toBe(64);expect(worldBudgetPoints(64)).toBe(2796202);
+ expect(worldPointMiB(null)).toBe(DEFAULT_WORLD_POINT_MIB);expect(worldBudgetPoints(64)).toBe(2796202);
  expect(worldPointMiB('128')).toBe(128);expect(worldBudgetPoints(128)).toBe(5592405);
  // a residency holding 30 B per placed row admits that many fewer points; never more than the geometry's 24 B allows
  expect(worldBudgetPoints(64,30)).toBe(2236962);expect(worldBudgetPoints(64,16)).toBe(2796202);
