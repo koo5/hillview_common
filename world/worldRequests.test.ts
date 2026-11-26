@@ -1,6 +1,8 @@
-import { describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { WorldRequests, RequestFailure, failureOf, requestHeaders, responseOrThrow, sameOrigin, type RequestSpec } from './worldRequests';
-const wait = (ms = 10) => new Promise(resolve => setTimeout(resolve, ms));
+// the scheduler's tests run on fake timers (setTimeout and Date.now, all it reads): a wait advances the clock by
+// exactly `ms`, settling every promise between the timers it fires, so no outcome depends on the machine's load
+const wait = (ms = 10) => vi.advanceTimersByTimeAsync(ms);
 function gate() {
 	let resolve!: (value?: unknown) => void;
 	const promise = new Promise(yes => { resolve = yes; });
@@ -10,6 +12,8 @@ const spec = (id: string, run: RequestSpec['run'], priority = 0): RequestSpec =>
 	({ id, url: `/tiles/${id}`, label: id, kind: 'terrain', priority, run });
 
 describe('world desired-data scheduler', () => {
+	beforeEach(() => { vi.useFakeTimers(); });
+	afterEach(() => { vi.useRealTimers(); });
 	test('lists all desired work and uses updated priorities when a slot opens', async () => {
 		const q = new WorldRequests({ concurrency: 1 });
 		const g = gate(); const started: string[] = [];
@@ -48,10 +52,9 @@ describe('world desired-data scheduler', () => {
 	test('desired reads recover after more than the former four attempts', async () => {
 		const q = new WorldRequests({ retryMs: 1 }); let calls = 0;
 		q.reconcile('view', [spec('a', async () => { if (++calls <= 6) throw new Error('busy'); })]);
-		// the outcome, polled: six doubling back-offs from 1 ms are 63 ms of timers, and a fixed 150 ms wait failed
-		// under a loaded box (6 calls of 7)
-		await vi.waitFor(() => { expect(calls).toBe(7); expect(q.snapshot()[0].state).toBe('loaded'); },
-			{ timeout: 5000, interval: 5 });
+		// six doubling back-offs from 1 ms: 1 + 2 + 4 + 8 + 16 + 32 = 63 ms
+		await wait(63);
+		expect(calls).toBe(7); expect(q.snapshot()[0].state).toBe('loaded');
 		q.dispose();
 	});
 	test('timeouts become retries and stop at the retry budget', async () => {
