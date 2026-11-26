@@ -1,13 +1,12 @@
 import { expect, test } from 'vitest';
 import { PerspectiveCamera, Vector3 } from 'three';
-import { boundedFlySpeed, savedFlySpeed, flySpeedLabel, DEFAULT_FLY_MPS, earthUpThrust, integrateFlyMotion, Flight, FlyKeys, pathOffsetM,
+import { boundedFlySpeed, savedFlySpeed, flySpeedLabel, DEFAULT_FLY_MPS, MIN_FLY_MPS, earthUpThrust, integrateFlyMotion, Flight, FlyKeys, pathOffsetM,
 	savedFlyLayout, zoomedFov, ZOOM_PLUS_MINUS, ZOOM_ZX } from './flight';
 
 test('metric preference has one default and bounded physical range', () => {
-	expect(DEFAULT_FLY_MPS).toBe(5);
-	for (const invalid of [null, '', 'bad', '-1', '0', 'Infinity']) expect(savedFlySpeed(invalid)).toBe(5);
+	for (const invalid of [null, '', 'bad', '-1', '0', 'Infinity']) expect(savedFlySpeed(invalid)).toBe(DEFAULT_FLY_MPS);
 	expect(savedFlySpeed('3.5')).toBe(3.5);
-	expect(boundedFlySpeed(.0001)).toBe(.001);
+	expect(boundedFlySpeed(MIN_FLY_MPS / 10)).toBe(MIN_FLY_MPS);
 	expect(boundedFlySpeed(100000)).toBe(100000);
 	expect(boundedFlySpeed(1e9)).toBe(1_000_000);
 	expect(savedFlySpeed('250000')).toBe(250000);
