@@ -83,9 +83,6 @@
 		atlasUrl?: string;
 		/** the atlas channels a viewer may choose between, the default first */
 		atlasChannels?: string[];
-		/** the atlas point budget a viewer starts with, MiB (one of WORLD_POINT_BUDGETS); the viewer's own choice in
-		 * the controls is kept with the layers and wins from then on */
-		atlasBudgetMiB?: number;
 		/** where this viewer's layer choices are kept */
 		layersKey?: string;
 		testid?: string;
@@ -93,7 +90,7 @@
 	let {
 		earthUrl, channel = 'prod', lat, lon, bearing, pitch = -5, eyeM = 2, initialAltitude, fovY = 55, landAtEye = false,
 		onview, onshare,
-		onlook, oneye, onmove, locationPrecisionM = 1, atlasUrl, atlasChannels = ['prod'], atlasBudgetMiB = 256, layersKey = 'world.scene.layers',
+		onlook, oneye, onmove, locationPrecisionM = 1, atlasUrl, atlasChannels = ['prod'], layersKey = 'world.scene.layers',
 		testid = 'world-scene'
 	}: Props = $props();
 
@@ -116,7 +113,7 @@
 			/* preferences unavailable: the choice lasts this visit */
 		}
 	}
-	let layers = $state<SceneLayers>(untrack(() => readLayers(saved(layersKey), atlasChannels, atlasBudgetMiB)));
+	let layers = $state<SceneLayers>(untrack(() => readLayers(saved(layersKey), atlasChannels)));
 	$effect(() => keep(layersKey, JSON.stringify(layers)));
 
 	let host: HTMLDivElement;

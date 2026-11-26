@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { defaultLayers, groundSources, readLayers } from './sceneLayers';
 import { POINT_SIZING, initialPointSizing } from './pointSizing';
+import { DEFAULT_WORLD_POINT_MIB, WORLD_POINT_BUDGETS } from './worldPointBudget';
 
 describe('scene layers', () => {
 	it('starts on bare ground with every layer and the first atlas channel', () => {
 		expect(defaultLayers(['prod', 'beta'])).toEqual({ terrain: 'bare', terrainShown: true, ortho: true, models: true,
 			osmBuildings: true, osmRoads: true, osmWalls: true, osmWater: true,
-			atlas: 'prod', atlasMiB: 64, atlasSizing: initialPointSizing(), cameras: false, names: true,
+			atlas: 'prod', atlasMiB: DEFAULT_WORLD_POINT_MIB, atlasSizing: initialPointSizing(), cameras: false, names: true,
 			readout: false });
 		expect(defaultLayers([]).atlas).toBeNull();
 	});
@@ -24,7 +25,7 @@ describe('scene layers', () => {
 		const r = readLayers(JSON.stringify({ terrain: 'dsm', ortho: false, atlas: 'gone' }), ['prod']);
 		expect(r).toEqual({ terrain: 'bare', terrainShown: true, ortho: false, models: true, osmBuildings: true, osmRoads: true,
 			osmWalls: true, osmWater: true,
-			atlas: 'prod', atlasMiB: 64, atlasSizing: initialPointSizing(), cameras: false, names: true,
+			atlas: 'prod', atlasMiB: DEFAULT_WORLD_POINT_MIB, atlasSizing: initialPointSizing(), cameras: false, names: true,
 			readout: false });
 		// a sizing read field by field: a value off its range takes its own initial one
 		expect(readLayers(JSON.stringify({ atlasSizing: { nearPx: 99, farPx: 8, kneeM: '7' } }), ['prod']).atlasSizing)
@@ -49,11 +50,12 @@ describe('scene layers', () => {
 		expect(groundSources({ ortho: true }, null)).toEqual({ tileUrl: undefined, orthoUrl: undefined });
 	});
 
-	it('takes the host\'s budget until the viewer chooses one, and only a budget on offer', () => {
-		expect(readLayers(null, ['prod'], 16).atlasMiB).toBe(16);
-		// a record saved before the budget joined the layers: the host's default, the rest as chosen
-		expect(readLayers(JSON.stringify({ terrain: 'surface' }), ['prod'], 32)).toEqual({ ...defaultLayers(['prod'], 32), terrain: 'surface' });
-		expect(readLayers(JSON.stringify({ atlasMiB: 512 }), ['prod'], 16).atlasMiB).toBe(512);
-		for (const bad of [100, '64', 2048, 0, null]) expect(readLayers(JSON.stringify({ atlasMiB: bad }), ['prod'], 32).atlasMiB).toBe(32);
+	it('keeps a budget on offer; none, or one off the list, is the default', () => {
+		const chosen = WORLD_POINT_BUDGETS.find(b => b !== DEFAULT_WORLD_POINT_MIB)!;
+		expect(readLayers(JSON.stringify({ atlasMiB: chosen }), ['prod']).atlasMiB).toBe(chosen);
+		// a record saved before the budget joined the layers: the default, the rest as chosen
+		expect(readLayers(JSON.stringify({ terrain: 'surface' }), ['prod'])).toEqual({ ...defaultLayers(['prod']), terrain: 'surface' });
+		for (const bad of [100, String(chosen), 2048, 0, null])
+			expect(readLayers(JSON.stringify({ atlasMiB: bad }), ['prod']).atlasMiB).toBe(DEFAULT_WORLD_POINT_MIB);
 	});
 });
