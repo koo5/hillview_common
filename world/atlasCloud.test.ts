@@ -19,18 +19,19 @@ const entry = (town: typeof BRANDYS, key: string, over: Record<string, unknown> 
 	({ town, key, resolution: 'full', path: `w/full/${key}/`, built_at: 1, points: 10, ...over });
 
 function site(files: Record<string, unknown>) {
-	const asked: string[] = [];
-	const f = (async (url: string) => {
+	const asked: string[] = [], caches: (RequestCache | undefined)[] = [];
+	const f = (async (url: string, init?: RequestInit) => {
 		asked.push(url);
+		caches.push(init?.cache);
 		const body = files[url.replace('https://atlas.example/', '')];
 		return body === undefined ? new Response('no', { status: 404 }) : new Response(JSON.stringify(body));
 	}) as typeof fetch;
-	return { f, asked };
+	return { f, asked, caches };
 }
 
 describe('loadAtlases', () => {
 	it("follows the channel's towns pointer to each town's version and the files beside it", async () => {
-		const { f, asked } = site({
+		const { f, asked, caches } = site({
 			'prod.towns.json': { schema: 2, towns: [entry(BRANDYS, KEY), entry(SADSKA, KEY2)] },
 			[`w/full/${KEY}/version.json`]: version(),
 			[`w/full/${KEY2}/version.json`]: version({ key: KEY2, town: SADSKA, origin: [50.137, 14.984, 230.1] })
@@ -43,6 +44,8 @@ describe('loadAtlases', () => {
 		expect(a[1].version.origin).toEqual([50.137, 14.984, 230.1]);
 		expect(asked).toEqual(['https://atlas.example/prod.towns.json', `https://atlas.example/w/full/${KEY}/version.json`,
 			`https://atlas.example/w/full/${KEY2}/version.json`]);
+		// the pointer is replaced in place, so it is revalidated; a version's folder never changes
+		expect(caches).toEqual(['no-cache', undefined, undefined]);
 	});
 
 	it('refuses a pointer at another path, a town twice, and a missing channel; a town whose version is wrong fails alone', async () => {

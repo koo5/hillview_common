@@ -38,8 +38,8 @@ export type AtlasVersion = {
 };
 export type Atlas = { entry: AtlasEntry; version: AtlasVersion; treeUrl: string; camerasUrl: string };
 
-async function json<T>(f: typeof fetch, url: string, signal?: AbortSignal): Promise<T> {
-	const r = await f(url, { signal });
+async function json<T>(f: typeof fetch, url: string, init: RequestInit = {}): Promise<T> {
+	const r = await f(url, init);
 	if (!r.ok) throw new Error(`atlas: ${r.status} for ${url}`);
 	return (await r.json()) as T;
 }
@@ -50,7 +50,10 @@ const root = (base: string) => base.replace(/\/+$/, '');
 export async function loadTowns(base: string, channel: string, opts: { fetch?: typeof fetch; signal?: AbortSignal } = {}):
 	Promise<AtlasTowns> {
 	const name = `${encodeURIComponent(channel)}.towns.json`;
-	const pointer = await json<AtlasTowns>(opts.fetch ?? fetch, `${root(base)}/${name}`, opts.signal);
+	// the pointer is replaced in place, and the folders it named are retired after a release: a copy kept by the
+	// browser's heuristic freshness would name folders that are gone, so it is revalidated on every read
+	const pointer = await json<AtlasTowns>(opts.fetch ?? fetch, `${root(base)}/${name}`,
+		{ signal: opts.signal, cache: 'no-cache' });
 	if (pointer.schema !== 2 || !Array.isArray(pointer.towns) || pointer.towns.length === 0)
 		throw new Error(`atlas: ${name} is not a schema-2 pointer naming at least one town`);
 	const seen = new Set<string>();
@@ -73,7 +76,7 @@ export async function loadAtlases(base: string, channel: string, opts: { fetch?:
 	const pointer = await loadTowns(base, channel, opts);
 	const got = await Promise.allSettled(pointer.towns.map(async (entry): Promise<Atlas> => {
 		const folder = `${root(base)}/${entry.path}`;
-		const version = await json<AtlasVersion>(f, `${folder}version.json`, opts.signal);
+		const version = await json<AtlasVersion>(f, `${folder}version.json`, { signal: opts.signal });
 		if (version.schema !== 2 || version.key !== entry.key || version.resolution !== entry.resolution
 			|| version.town?.id !== entry.town.id)
 			throw new Error(`atlas: ${folder}version.json describes another version than ${entry.town.label}'s`);
