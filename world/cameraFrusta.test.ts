@@ -81,6 +81,18 @@ describe('camera frusta in one draw', () => {
 		expect(rgb(9)[1]).toBeGreaterThan(rgb(9)[2]);
 		f.dispose();
 	});
+
+	// the floor itself is the shader's: the workbench's recon-panel spec measures it drawn
+	test('a pixel floor is the view\'s: the scene\'s vertices stay at the depth; a floor or height that is none is refused', () => {
+		const f = new CameraFrusta(THREE, cones, 2);
+		f.setMinPixels(28);
+		f.setViewportHeight(700);
+		perCamera(cones[1], 2).forEach((want, v) => expect(near(f.vertex(1, v), want)).toBeLessThan(1e-4));
+		for (const bad of [-1, NaN, Infinity]) expect(() => f.setMinPixels(bad)).toThrow('min pixels');
+		for (const bad of [0, -700, NaN]) expect(() => f.setViewportHeight(bad)).toThrow('viewport height');
+		expect([f.minPixels, f.viewportHeight]).toEqual([28, 700]);
+		f.dispose();
+	});
 });
 
 describe('a tint per solve', () => {

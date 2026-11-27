@@ -12,6 +12,12 @@
  * The cone reads as one: the apex near white, the rays running to the image plane, whose top edge (camera y = -hh,
  * camera space being y DOWN) keeps the tint while the bottom edge is green, so a photograph's orientation shows. The
  * colours are authored in sRGB and decoded in the shader; three's output conversion does the rest.
+ *
+ * A FLOOR IN SCREEN PIXELS (recon ui25; the operator, 11-23: "the 3d viewer does not show camera direction"). At a run's
+ * whole extent a 1 m cone is a dot of a few pixels, and which way it faces cannot be told. With `setMinPixels(n)` and
+ * the canvas height (`setViewportHeight`, CSS pixels), the shader draws each cone at the larger of the depth and the
+ * length that spans n pixels at its apex's distance, so a far camera keeps n pixels and a near one its metres. 0 (the
+ * default) is no floor. `vertex()` stays at the depth: the floor is the view's, not the scene's.
  */
 import type * as THREE_NS from 'three';
 
@@ -71,17 +77,25 @@ export class CameraFrusta {
 		g.setAttribute('offset', this.offset);
 		g.setAttribute('color', this.colour);
 		this.material = new THREE.ShaderMaterial({
-			uniforms: { depth: { value: depth } },
+			uniforms: { depth: { value: depth }, minPixels: { value: 0 }, viewportHeight: { value: 1 } },
 			vertexShader: `
 				#include <common>
 				#include <logdepthbuf_pars_vertex>
 				attribute vec3 offset;
 				attribute vec3 color;
 				uniform float depth;
+				uniform float minPixels;
+				uniform float viewportHeight;
 				varying vec3 vColor;
 				void main() {
 					vColor = color;
-					gl_Position = projectionMatrix * modelViewMatrix * vec4(position + depth * offset, 1.0);
+					// every vertex of a cone has its apex as position, so all 16 take one depth
+					vec4 apex = modelViewMatrix * vec4(position, 1.0);
+					// one pixel at the apex, in view units, then in this object's units (a scaled parent)
+					float px = 2.0 * (isPerspectiveMatrix(projectionMatrix) ? -apex.z : 1.0)
+						/ (projectionMatrix[1][1] * viewportHeight) / length(modelViewMatrix[0].xyz);
+					float d = max(depth, minPixels * px);
+					gl_Position = projectionMatrix * modelViewMatrix * vec4(position + d * offset, 1.0);
 					#include <logdepthbuf_vertex>
 				}
 			`,
@@ -112,6 +126,26 @@ export class CameraFrusta {
 	/** the image plane's distance from every camera, in scene units */
 	setDepth(depth: number) {
 		this.material.uniforms.depth.value = depth;
+	}
+
+	get minPixels(): number {
+		return this.material.uniforms.minPixels.value;
+	}
+
+	/** the fewest screen pixels a cone's depth spans (0: none, the depth alone); needs the canvas height */
+	setMinPixels(px: number) {
+		if (!(Number.isFinite(px) && px >= 0)) throw new Error(`camera frusta: min pixels ${px} is not a length`);
+		this.material.uniforms.minPixels.value = px;
+	}
+
+	get viewportHeight(): number {
+		return this.material.uniforms.viewportHeight.value;
+	}
+
+	/** the canvas height in the pixels minPixels counts (CSS pixels) */
+	setViewportHeight(px: number) {
+		if (!(Number.isFinite(px) && px > 0)) throw new Error(`camera frusta: viewport height ${px} is not a height`);
+		this.material.uniforms.viewportHeight.value = px;
 	}
 
 	/** camera `i` moved (a replay): its 16 vertices rewritten */
