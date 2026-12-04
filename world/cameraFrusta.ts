@@ -210,7 +210,7 @@ let nearest: number[] = [];
  */
 export function solveTint(i: number): number {
 	if (!Number.isInteger(i) || i < 0) throw new Error(`solveTint: ${i} is not a solve index`);
-	const c = (candidates ??= makeCandidates());
+	const c = (candidates ??= tintCandidates(RESERVED_TINTS));
 	if (!nearest.length) {
 		const reserved = RESERVED_TINTS.map(oklab);
 		nearest = c.map((x) => Math.min(...reserved.map((r) => labDistance(x.lab, r))));
@@ -230,8 +230,10 @@ export function solveTint(i: number): number {
 	return c[taken[i]].rgb;
 }
 
-function makeCandidates(): Candidate[] {
-	const reserved = RESERVED_TINTS.map(oklab);
+/** the colours a solve may take, none within KEEP_OFF of `reservedTints`; the first solve's among them, or it refuses
+ * by name (a reserved colour moved near that blue would otherwise surface as a read of an undefined candidate) */
+export function tintCandidates(reservedTints: number[]): Candidate[] {
+	const reserved = reservedTints.map(oklab);
 	const out: Candidate[] = [];
 	for (const l of LEVELS)
 		for (let h = 0; h < 360; h += HUE_STEP) {
@@ -241,6 +243,8 @@ function makeCandidates(): Candidate[] {
 			if (reserved.some((r) => labDistance(lab, r) < KEEP_OFF)) continue;
 			out.push({ h, l, rgb, lab });
 		}
+	if (!out.some((x) => x.h === FIRST.h && x.l === FIRST.l))
+		throw new Error(`solveTint: the first solve's colour (hue ${FIRST.h}, lightness ${FIRST.l}) is within KEEP_OFF of a reserved tint`);
 	return out;
 }
 

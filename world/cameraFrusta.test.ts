@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import * as THREE from 'three';
-import { CONE_VERTICES, CameraFrusta, KEEP_OFF, RESERVED_TINTS, oklab, solveTint, type Cone, type Rot, type Vec3 } from './cameraFrusta';
+import { CONE_VERTICES, CameraFrusta, KEEP_OFF, RESERVED_TINTS, oklab, solveTint, tintCandidates, type Cone, type Rot, type Vec3 } from './cameraFrusta';
 
 // a camera turned about two axes, so a mixed-up row or column would show
 function rotation(yaw: number, pitch: number): Rot {
@@ -133,6 +133,10 @@ describe('a tint per solve', () => {
 			const l = oklab(solveTint(i));
 			for (const r of reserved) expect(Math.hypot(l[0] - r[0], l[1] - r[1], l[2] - r[2]), `solve ${i}`).toBeGreaterThanOrEqual(KEEP_OFF);
 		}
+	});
+
+	test('a reserved tint that would take the first solve\'s blue away is refused by name', () => {
+		expect(() => tintCandidates([...RESERVED_TINTS, hslHex(210, 0.8, 0.58)])).toThrow("the first solve's colour");
 	});
 
 	test('a solve keeps its colour however many solves follow it, and an index that is none is refused', () => {
