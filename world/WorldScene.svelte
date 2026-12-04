@@ -905,9 +905,11 @@
 			if (destroyed || generation !== atlasGeneration || !frame || !three || !scene) return;
 			const said = failed.map((f) => `${f.entry.town.label}: ${f.error}`).join('; ');
 			if (!loaded.length) throw new Error(said);
-			// every town in one cloud and one budget (AtlasCloud), each from its own town's origin
-			const cloud = new AtlasCloud(three, { towns: loaded.map((a) => ({ label: a.entry.town.label, treeUrl: a.treeUrl,
-				frame: new Frame(...a.version.origin) })), scene: frame, requests, budgetMiB: mib,
+			// every town in one cloud and one budget (AtlasCloud), each from its own town's origin: one Frame a town, which
+			// its cameras below are placed in too
+			const frames = loaded.map((a) => new Frame(...a.version.origin));
+			const cloud = new AtlasCloud(three, { towns: loaded.map((a, i) => ({ label: a.entry.town.label, treeUrl: a.treeUrl,
+				frame: frames[i] })), scene: frame, requests, budgetMiB: mib,
 				sizing: untrack(() => ({ ...layers.atlasSizing })), onChange: () => draw() });
 			try {
 				await cloud.open();
@@ -923,8 +925,8 @@
 			atlasFailed = said || null;
 			const open = new Set(cloud.openTowns);
 			atlasVersions = loaded.filter((_, i) => open.has(i)).map((a) => a.version);
-			atlasTowns = loaded.filter((_, i) => open.has(i)).map((a) => ({ label: a.entry.town.label, camerasUrl: a.camerasUrl,
-				frame: new Frame(...a.version.origin) }));
+			atlasTowns = loaded.map((a, i) => ({ label: a.entry.town.label, camerasUrl: a.camerasUrl, frame: frames[i] }))
+				.filter((_, i) => open.has(i));
 			scene.add(cloud.object);
 			atlasOpened = 'open';
 			changed();
