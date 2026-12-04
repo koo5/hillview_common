@@ -40,7 +40,7 @@ export type Atlas = { entry: AtlasEntry; version: AtlasVersion; treeUrl: string;
 
 async function json<T>(f: typeof fetch, url: string, init: RequestInit = {}): Promise<T> {
 	const r = await f(url, init);
-	if (!r.ok) throw new Error(`atlas: ${r.status} for ${url}`);
+	if (!r.ok) throw new Error(`${r.status} for ${url}`);
 	return (await r.json()) as T;
 }
 
@@ -55,13 +55,13 @@ export async function loadTowns(base: string, channel: string, opts: { fetch?: t
 	const pointer = await json<AtlasTowns>(opts.fetch ?? fetch, `${root(base)}/${name}`,
 		{ signal: opts.signal, cache: 'no-cache' });
 	if (pointer.schema !== 2 || !Array.isArray(pointer.towns) || pointer.towns.length === 0)
-		throw new Error(`atlas: ${name} is not a schema-2 pointer naming at least one town`);
+		throw new Error(`${name} is not a schema-2 pointer naming at least one town`);
 	const seen = new Set<string>();
 	for (const e of pointer.towns) {
 		if (!e.town || typeof e.town.id !== 'string' || !e.town.label || !/^[0-9a-f]{16}$/.test(e.key)
 			|| e.path !== `w/${e.resolution}/${e.key}/`)
-			throw new Error(`atlas: ${name} names a town without its id and label, or a version not at its own key`);
-		if (seen.has(e.town.id)) throw new Error(`atlas: ${name} names ${e.town.label} twice`);
+			throw new Error(`${name} names a town without its id and label, or a version not at its own key`);
+		if (seen.has(e.town.id)) throw new Error(`${name} names ${e.town.label} twice`);
 		seen.add(e.town.id);
 	}
 	return pointer;
@@ -79,9 +79,9 @@ export async function loadAtlases(base: string, channel: string, opts: { fetch?:
 		const version = await json<AtlasVersion>(f, `${folder}version.json`, { signal: opts.signal });
 		if (version.schema !== 2 || version.key !== entry.key || version.resolution !== entry.resolution
 			|| version.town?.id !== entry.town.id)
-			throw new Error(`atlas: ${folder}version.json describes another version than ${entry.town.label}'s`);
+			throw new Error(`${folder}version.json describes another version than ${entry.town.label}'s`);
 		if (!Array.isArray(version.origin) || version.origin.length !== 3 || !version.origin.every(Number.isFinite))
-			throw new Error(`atlas: ${folder}version.json has no origin`);
+			throw new Error(`${folder}version.json has no origin`);
 		return { entry, version, treeUrl: `${folder}${version.files.tree}`, camerasUrl: `${folder}${version.files.cameras}` };
 	}));
 	const loaded: Atlas[] = [], failed: { entry: AtlasEntry; error: string }[] = [];

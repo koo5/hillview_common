@@ -77,7 +77,9 @@ describe('loadAtlases', () => {
 		const got = await loadAtlases('https://atlas.example', 'prod', { fetch: one.f });
 		expect(got.loaded.map((x) => x.entry.town.label)).toEqual(['Brandýs nad Labem']);
 		expect(got.failed.map((x) => x.error)).toEqual([expect.stringMatching(/than Sadská's/)]);
-		await expect(loadAtlases('https://atlas.example', 'beta', { fetch: one.f })).rejects.toThrow(/404/);
+		// the scene names the layer ("atlas: ..."): the cloud's own messages do not, or it reads "atlas: atlas:"
+		expect(got.failed[0].error).not.toMatch(/^atlas:/);
+		await expect(loadAtlases('https://atlas.example', 'beta', { fetch: one.f })).rejects.toThrow(/^404 for /);
 	});
 });
 
