@@ -223,7 +223,9 @@ export function groundedTile(z: number, x: number, y: number, osm: OsmTile, grou
 type Entry = { key: string; state: 'loading' | 'ready' | 'failed'; group?: THREE_NS.Group; data?: MapTile; labels?: TileLabel[];
 	used: number;
 	/** format 'mvt': the tile as read, and the terrain zoom its built group stood on (undefined: to be built) */
-	flat?: OsmTile; groundZ?: number };
+	flat?: OsmTile; groundZ?: number;
+	/** format 'mvt': its last try to stand found no ground, and the terrain had settled then */
+	noGround?: boolean };
 
 export class FootprintTiles {
 	readonly group: THREE_NS.Group;
@@ -269,12 +271,16 @@ export class FootprintTiles {
 			groundAt?: (lat: number, lon: number) => number | null;
 			/** format 'mvt': the terrain's height and zoom at a point */
 			ground?: GroundAt;
+			/** format 'mvt': the terrain has settled, so a point it does not answer now will not be answered by waiting */
+			groundSettled?: () => boolean;
 			/** format 'mvt': the layers drawn at first (setKinds) */
 			kinds?: OsmKinds;
 			onChange?: () => void }
 	) {
 		if (o.format === 'mvt' && !o.ground) throw new Error('footprints: vector tiles carry no heights, so they need `ground`');
 		if (o.format === 'mvt' && !o.kinds) throw new Error('footprints: vector tiles need the layers to draw (`kinds`)');
+		if (o.format === 'mvt' && !o.groundSettled)
+			throw new Error('footprints: vector tiles need to know when the terrain has settled (`groundSettled`)');
 		this.kinds = o.kinds ? { ...o.kinds } : null;
 		this.group = new THREE.Group();
 		this.group.name = 'footprints';
@@ -309,7 +315,8 @@ export class FootprintTiles {
 			}
 			if (built && performance.now() - t0 > GROUND_BUDGET_MS) { more = true; break; }
 			const g = groundedTile(z, x, y, t.flat, ground, kinds);
-			if (!g) continue;
+			if (!g) { t.noGround = this.o.groundSettled!(); continue; }
+			t.noGround = false;
 			t.group?.removeFromParent(); disposeGroup(t.group);
 			t.group = buildMapTile(this.THREE, this.o.frame, g.tile);
 			t.groundZ = g.groundZ;
@@ -322,18 +329,23 @@ export class FootprintTiles {
 	}
 
 	get stats() {
-		let ready = 0, loading = 0, failed = 0;
+		let ready = 0, loading = 0, failed = 0, ungrounded = 0;
+		const groundSettled = this.o.groundSettled?.() ?? false;
 		for (const k of this.wanted) {
 			const t = this.tiles.get(k);
+			const unbuilt = !!t?.flat && t.groundZ === undefined;
 			// a vector tile drawn with other layers than now chosen is still being built
-			if (t?.state === 'ready' && !(t.flat && t.groundZ === undefined)) ready++;
+			if (t?.state === 'ready' && !unbuilt) ready++;
 			else if (t?.state === 'failed') failed++;
+			// read, but no ground under it from a terrain that has settled (RECON-UI's ea22 note 3): answered, as a
+			// refused tile is. ground() still tries it each update, so it stands if the terrain later answers there
+			else if (unbuilt && t.noGround && groundSettled) ungrounded++;
 			else loading++;
 		}
-		return { wanted: this.wanted.length, ready, loading, failed };
+		return { wanted: this.wanted.length, ready, loading, failed, ungrounded };
 	}
 
-	/** settled once nothing it wants is still in flight (a refused tile counts as answered) */
+	/** settled once nothing it wants is still in flight (a refused tile, or one with no ground, counts as answered) */
 	get settled() {
 		return this.stats.loading === 0;
 	}

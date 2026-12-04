@@ -22,10 +22,12 @@ const ALL: OsmKinds = { buildings: true, roads: true, walls: true, water: true }
 type Inner = { wanted: string[]; tiles: Map<string, { key: string; state: string; used: number; flat?: OsmTile;
 	group?: THREE.Group }>; ground(): void };
 
-/** footprints with `n` vector tiles read and wanted, none standing yet */
-function waiting(n: number, frame = new Frame(lat, lon, 230), onChange = () => {}) {
+/** footprints with `n` vector tiles read and wanted, none standing yet; `at` the ground they stand on, `settled` whether
+ * the terrain has */
+function waiting(n: number, frame = new Frame(lat, lon, 230), onChange = () => {}, at: GroundAt = ground,
+	settled = () => true) {
 	const fp = new FootprintTiles(THREE, { format: 'mvt', tileUrl: 'https://earth.example/osm/{z}/{x}/{y}.mvt', frame,
-		requests: new WorldRequests(), ground, kinds: ALL, onChange });
+		requests: new WorldRequests(), ground: at, groundSettled: settled, kinds: ALL, onChange });
 	const inner = fp as unknown as Inner;
 	inner.wanted = Array.from({ length: n }, (_, i) => `15/${17718 + i}/11086`);
 	for (const key of inner.wanted) inner.tiles.set(key, { key, state: 'loading', used: 0, flat });
@@ -38,6 +40,28 @@ describe('FootprintTiles over vector tiles', () => {
 	test('vector tiles carry no heights and name no layers: without a ground or the layers, it refuses to start', () => {
 		expect(() => new FootprintTiles(THREE, { format: 'mvt', tileUrl: 'x', frame: new Frame(lat, lon, 0), kinds: ALL })).toThrow('ground');
 		expect(() => new FootprintTiles(THREE, { format: 'mvt', tileUrl: 'x', frame: new Frame(lat, lon, 0), ground })).toThrow('kinds');
+		expect(() => new FootprintTiles(THREE, { format: 'mvt', tileUrl: 'x', frame: new Frame(lat, lon, 0), ground, kinds: ALL }))
+			.toThrow('groundSettled');
+	});
+
+	test('a tile with no ground under it holds settle only while the terrain is still loading (RECON-UI, ea22 note 3)', () => {
+		vi.spyOn(performance, 'now').mockReturnValue(0);
+		let answers = false, terrainSettled = false;
+		const { fp, inner } = waiting(1, undefined, undefined, () => (answers ? { h: 230, z: 15 } : null), () => terrainSettled);
+		inner.ground();                                  // no ground yet, and the terrain is still loading: it waits
+		expect(fp.stats).toMatchObject({ loading: 1, ungrounded: 0 });
+		expect(fp.settled).toBe(false);
+		terrainSettled = true;
+		expect(fp.settled).toBe(false);                  // not tried since the terrain settled
+		inner.ground();                                  // tried again with the terrain settled: nothing to wait for
+		expect(fp.stats).toMatchObject({ ready: 0, loading: 0, ungrounded: 1 });
+		expect(fp.settled).toBe(true);
+		terrainSettled = false;                          // the terrain loads again (the camera moved): it may answer now
+		expect(fp.settled).toBe(false);
+		terrainSettled = answers = true;
+		inner.ground();                                  // and it did: the tile stands
+		expect(fp.stats).toMatchObject({ ready: 1, loading: 0, ungrounded: 0 });
+		fp.dispose();
 	});
 
 	test('a layer toggled: every tile built again from what was read, without it, and not ready until it is', () => {

@@ -296,6 +296,7 @@
 			if (destroyed || generation !== footprintsGeneration || !frame || !three) return;
 			footprints = new FootprintTiles(three, { format: 'mvt', tileUrl, frame, requests, maxTiles: 36, kinds: osmKinds,
 				ground: (lat, lon) => terrain?.groundAt(lat, lon) ?? null,
+				groundSettled: () => !!terrain && terrain.stats.wanted > 0 && terrain.settled,
 				groundAt: (lat, lon) => terrain?.groundAt(lat, lon)?.h ?? null, onChange: changed });
 			scene!.add(footprints.group);
 			changed();
@@ -609,7 +610,7 @@
 		} else buildingsAttr = '';
 		if (footprints) {
 			const f = footprints.stats;
-			footprintsAttr = `${f.ready}/${f.wanted}${f.failed ? ` failed ${f.failed}` : ''}`;
+			footprintsAttr = `${f.ready}/${f.wanted}${f.failed ? ` failed ${f.failed}` : ''}${f.ungrounded ? ` no ground ${f.ungrounded}` : ''}`;
 		} else footprintsAttr = '';
 		const cams = atlasCameras?.stats;
 		camerasAttr = cams ? `${cams.cameras} in ${cams.towns} towns${cams.loading ? ', loading' : ''}` : '';
