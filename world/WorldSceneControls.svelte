@@ -170,6 +170,8 @@
 	/* a host whose own UI overlaps the scene's top edge moves the controls clear with --world-scene-inset-top */
 	.controls {
 		position: absolute;
+		/* The credits can wrap over the bottom of the open layer panel. Keep its controls clickable. */
+		z-index: 1;
 		top: var(--world-scene-inset-top, 8px);
 		right: 8px;
 		/* the panel scrolls within the scene, however short a phone's split leaves it */
