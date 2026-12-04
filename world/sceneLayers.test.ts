@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { defaultLayers, groundSources, readLayers } from './sceneLayers';
+import { defaultLayers, followChannels, groundSources, readLayers } from './sceneLayers';
 import { POINT_SIZING, initialPointSizing } from './pointSizing';
 import { DEFAULT_WORLD_POINT_MIB, WORLD_POINT_BUDGETS } from './worldPointBudget';
 
@@ -37,6 +37,14 @@ describe('scene layers', () => {
 		expect(readLayers('{not json', ['prod'])).toEqual(defaultLayers(['prod']));
 		expect(readLayers(null, ['prod'])).toEqual(defaultLayers(['prod']));
 		expect(readLayers('7', ['prod'])).toEqual(defaultLayers(['prod']));
+	});
+
+	it('follows the channels a host offers: none stays none, an offered choice stays, a withdrawn one takes the first', () => {
+		expect(followChannels(null, ['pin-full-a'])).toBeNull();
+		expect(followChannels('pin-full-b', ['pin-full-a', 'pin-full-b'])).toBe('pin-full-b');
+		// a host flicking between two pins offers one at a time
+		expect(followChannels('pin-full-a', ['pin-full-b'])).toBe('pin-full-b');
+		expect(followChannels('prod', [])).toBeNull();
 	});
 
 	it('builds the ground from the photo\'s choice alone: hiding the terrain reads nothing again', () => {

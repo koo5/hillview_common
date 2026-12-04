@@ -46,7 +46,8 @@
 	import type { AtlasCameras, AtlasCamerasTown } from './atlasCameras';
 	import { WorldRequests } from './worldRequests';
 	import { layerProgress, type LoadProgress } from './loadProgress';
-	import { groundSources, readLayers, type SceneLayers } from './sceneLayers';
+	import { followChannels, groundSources, readLayers, type SceneLayers } from './sceneLayers';
+	import { statsReporter, type SceneStats } from './sceneStats';
 	import WorldRequestPanel from './WorldRequestPanel.svelte';
 	import WorldSceneControls from './WorldSceneControls.svelte';
 
@@ -83,8 +84,11 @@
 		locationPrecisionM?: number;
 		/** a published atlas (atlas.hillview.cz): a channel's world snapshot is drawn as points */
 		atlasUrl?: string;
-		/** the atlas channels a viewer may choose between, the default first */
+		/** the atlas channels a viewer may choose between, the default first. A host may change them: a choice no longer
+		 * offered takes the first (followChannels), so a host offering one channel chooses it */
 		atlasChannels?: string[];
+		/** what is drawn and what it costs, each time it changes (SceneStats) */
+		onstats?: (stats: SceneStats) => void;
 		/** the host's immutable authored model release */
 		authoredModels?: { manifestUrl: string } | null;
 		/** where this viewer's layer choices are kept */
@@ -94,8 +98,8 @@
 	let {
 		earthUrl, channel = 'prod', lat, lon, bearing, pitch = -5, eyeM = 2, initialAltitude, fovY = 55, landAtEye = false,
 		onview, onshare,
-		onlook, oneye, onmove, locationPrecisionM = 1, atlasUrl, atlasChannels = ['prod'], authoredModels, layersKey = 'world.scene.layers',
-		testid = 'world-scene'
+		onlook, oneye, onmove, locationPrecisionM = 1, atlasUrl, atlasChannels = ['prod'], onstats, authoredModels,
+		layersKey = 'world.scene.layers', testid = 'world-scene'
 	}: Props = $props();
 
 	/** a frame is good for this far from its origin; past it the scene is laid out again */
@@ -119,6 +123,19 @@
 	}
 	let layers = $state<SceneLayers>(untrack(() => readLayers(saved(layersKey), atlasChannels)));
 	$effect(() => keep(layersKey, JSON.stringify(layers)));
+	// the host's channels changed (the workbench's pins): the choice follows them, and their labels are read again
+	let channelsOffered = untrack(() => atlasChannels.join('\n'));
+	$effect(() => {
+		const offered = atlasChannels.join('\n');
+		if (offered === channelsOffered) return;
+		channelsOffered = offered;
+		untrack(() => {
+			const atlas = followChannels(layers.atlas, atlasChannels);
+			if (atlas !== layers.atlas) layers.atlas = atlas;
+			if (atlasUrl) void labelAtlasVersions(atlasUrl);
+		});
+	});
+	const reportStats = statsReporter((s) => onstats?.(s));
 
 	let host: HTMLDivElement;
 	let error = $state<string | null>(null);
@@ -678,6 +695,12 @@
 		}
 		lastAsk = ask;
 		settle();
+		reportStats({ settled, atlas: atlas && layers.atlas !== null ? {
+			channel: layers.atlas, budgetMiB: layers.atlasMiB,
+			versions: atlasVersions.map((v) => ({ town: v.town.label, key: v.key, resolution: v.resolution })),
+			points: atlas.summary.points, geometryBytes: atlas.summary.geometryBytes, decodedBytes: atlas.summary.decodedBytes,
+			limited: atlas.summary.limited, idle: atlas.idle, error: atlasError
+		} : null });
 	}
 
 	/** every layer loaded and quiet, and the names judged on a frame drawn since the last change (a verdict from
@@ -917,7 +940,10 @@
 		}
 	}
 
+	let labelGeneration = 0;
 	async function labelAtlasVersions(url: string) {
+		// the channels may change while their pointers are read: only the last read's labels are offered
+		const generation = ++labelGeneration;
 		const found = await Promise.all(atlasChannels.map((ch) => loadTowns(url, ch, { signal: abort.signal }).then(
 			(p) => {
 				const kinds = new Set(p.towns.map((e) => e.resolution));
@@ -926,7 +952,7 @@
 				return { channel: ch, label: `${ch} · ${p.towns.map((e) => e.town.label).join(', ')} · ${kind} · ${(points / 1e6).toFixed(0)} M` };
 			},
 			() => null)));
-		if (!destroyed) atlasOptions = found.filter((o) => o !== null);
+		if (!destroyed && generation === labelGeneration) atlasOptions = found.filter((o) => o !== null);
 	}
 
 	// the atlas opens once the scene is up (reading its hierarchy must not hold the terrain back), and again on every
