@@ -40,6 +40,8 @@
 	import { ViewGate, cameraView } from './view';
 	import { AtlasCloud, atlasCredits, loadAtlases, loadTowns, type AtlasVersion } from './atlasCloud';
 	import type { CityModelTiles } from './cityModelTiles';
+	import type { AuthoredModels } from './authoredModels';
+	import { modelLights } from './modelLights';
 	import type { FootprintTiles, OsmKinds } from './footprintTiles';
 	import type { AtlasCameras, AtlasCamerasTown } from './atlasCameras';
 	import { WorldRequests } from './worldRequests';
@@ -83,6 +85,8 @@
 		atlasUrl?: string;
 		/** the atlas channels a viewer may choose between, the default first */
 		atlasChannels?: string[];
+		/** the host's immutable authored model release */
+		authoredModels?: { manifestUrl: string } | null;
 		/** where this viewer's layer choices are kept */
 		layersKey?: string;
 		testid?: string;
@@ -90,7 +94,7 @@
 	let {
 		earthUrl, channel = 'prod', lat, lon, bearing, pitch = -5, eyeM = 2, initialAltitude, fovY = 55, landAtEye = false,
 		onview, onshare,
-		onlook, oneye, onmove, locationPrecisionM = 1, atlasUrl, atlasChannels = ['prod'], layersKey = 'world.scene.layers',
+		onlook, oneye, onmove, locationPrecisionM = 1, atlasUrl, atlasChannels = ['prod'], authoredModels, layersKey = 'world.scene.layers',
 		testid = 'world-scene'
 	}: Props = $props();
 
@@ -128,6 +132,7 @@
 	/** the orthophoto drawn and credited: only on the terrain shown (it stays loaded while hidden: groundSources) */
 	const orthoShown = $derived(layers.ortho && layers.terrainShown && !!urls?.orthoUrl);
 	const modelsShown = $derived(layers.models && !!urls?.modelsUrl);
+	const authoredManifestUrl = $derived(layers.authoredModels ? authoredModels?.manifestUrl : undefined);
 	/** OpenStreetMap's layers from earth's vector tiles, each the viewer's own toggle: wherever they are, city models or
 	 * not, on whichever terrain is drawn (the operator, 2026-11-21: "let users toggle the layers") */
 	const osmKinds = $derived<OsmKinds>({ buildings: layers.osmBuildings, roads: layers.osmRoads, walls: layers.osmWalls,
@@ -138,11 +143,15 @@
 	let atlasVersions = $state.raw<AtlasVersion[]>([]);
 	/** the open towns' cameras.json and frames (the cameras layer) */
 	let atlasTowns = $state.raw<AtlasCamerasTown[]>([]);
+	let authoredCredit = $state.raw<Credit | undefined>();
+	let authoredError = $state<string | null>(null);
+	let authoredDrawn = $state('');
+	let authoredOpening = false;
 	/** the credit line names exactly the sources of what is drawn */
 	const credits = $derived.by((): Credit[] => {
-		if (!earth) return [];
-		const c = earthCredits(earth.sources, { orthoYear: orthoShown ? earth.orthoYear : null, models: modelsShown,
-			names: namesShown, osm: osmShown });
+		const c = earth ? earthCredits(earth.sources, { orthoYear: orthoShown ? earth.orthoYear : null, models: modelsShown,
+			names: namesShown, osm: osmShown }) : [];
+		if (authoredCredit) c.push(authoredCredit);
 		return atlasVersions.length ? atlasCredits(c, atlasVersions) : c;
 	});
 	/** the atlas versions offered, labelled by their pointers; a channel whose pointer cannot be read is not offered */
@@ -163,6 +172,7 @@
 	let camera: THREE_NS.PerspectiveCamera | null = null;
 	let terrain: TerrainTiles | null = null;
 	let buildings: CityModelTiles | null = null;
+	let authored: AuthoredModels | null = null;
 	let footprints: FootprintTiles | null = null;
 	let labelPool: LabelPool | null = null;
 	let worldNames: WorldNames | null = null;
@@ -190,6 +200,7 @@
 	/** the atlas's resident points and pending blocks over its towns; a failure, said on the page */
 	let atlasState = $state('');
 	let atlasError = $state<string | null>(null);
+	const sceneError = $derived([error, earthError, atlasError, authoredError].filter(Boolean).join(' · '));
 	/** the atlas's own start, after the scene is up: 'opening' while its hierarchy is read */
 	let atlasOpened: 'none' | 'opening' | 'open' = 'none';
 	const requests = new WorldRequests();
@@ -226,6 +237,7 @@
 		atlas?.setScene(frame);
 		terrain?.setFrame(next);
 		buildings?.setFrame(next);
+		authored?.setFrame(next);
 		footprints?.setFrame(next);
 		atlasCameras?.setScene(next);
 		labelPool?.setFrame(next);
@@ -275,10 +287,48 @@
 		if (!up || !manifestUrl) return;
 		import('./cityModelTiles').then(({ CityModelTiles }) => {
 			if (destroyed || generation !== buildingsGeneration || !frame) return;
-			buildings = new CityModelTiles({ manifestUrl, frame, requests, onChange: changed });
+			buildings = new CityModelTiles({ manifestUrl, frame, requests, onChange: changed, lighting: false });
 			scene!.add(buildings.group);
 			changed();
 		}).catch((e) => { error = `buildings: ${e instanceof Error ? e.message : String(e)}`; });
+	});
+
+	$effect(() => {
+		const shown = modelsShown || !!authoredManifestUrl;
+		if (!sceneUp || !shown || !three || !scene) return;
+		const lights = modelLights(three);
+		scene.add(lights);
+		draw();
+		return () => { lights.removeFromParent(); draw(); };
+	});
+
+	$effect(() => {
+		const manifestUrl = authoredManifestUrl;
+		if (!sceneUp || !manifestUrl) return;
+		let active = true;
+		authoredOpening = true;
+		draw();
+		void import('./authoredModels').then(({ AuthoredModels }) => {
+			if (!active || destroyed || !frame || !scene) return;
+			authored = new AuthoredModels({ manifestUrl, frame, requests, onChange: draw });
+			scene.add(authored.group);
+		}).catch(e => {
+			if (active && !destroyed) authoredError = `Authored models: ${e instanceof Error ? e.message : String(e)}`;
+		}).finally(() => {
+			if (!active || destroyed) return;
+			authoredOpening = false;
+			draw();
+		});
+		return () => {
+			active = false;
+			authoredOpening = false;
+			authored?.dispose();
+			authored = null;
+			authoredError = null;
+			authoredCredit = undefined;
+			authoredDrawn = '';
+			draw();
+		};
 	});
 
 	/** OpenStreetMap, while any of its layers is shown: earth's vector tiles, standing on the terrain drawn */
@@ -608,6 +658,12 @@
 			const b = buildings.stats;
 			buildingsAttr = `${b.drawn} drawn, ${b.loading} loading, ${b.capped} capped`;
 		} else buildingsAttr = '';
+		if (authored) {
+			const stats = authored.stats;
+			authoredDrawn = stats.drawn.join(',');
+			authoredError = stats.errors.length ? stats.errors.join(' · ') : null;
+			authoredCredit = authored.credit;
+		}
 		if (footprints) {
 			const f = footprints.stats;
 			footprintsAttr = `${f.ready}/${f.wanted}${f.failed ? ` failed ${f.failed}` : ''}${f.ungrounded ? ` no ground ${f.ungrounded}` : ''}`;
@@ -631,6 +687,7 @@
 		const st = terrain?.stats;
 		if (!st) return;
 		settled = st.wanted > 0 && st.loading === 0 && lastAsk !== 'soon' && atlasOpened !== 'opening' &&
+			!authoredOpening && (!authored || authored.settled) &&
 			(!atlas || (atlas.idle && !atlas.error && !atlasFailed)) && (!buildings || buildings.settled) && (!footprints || footprints.settled) && (!atlasCameras || atlasCameras.settled) && !labelPool?.stats.loading &&
 			(!labelPool || !worldNames?.judging || worldNames.judgedAt >= lastChange);
 	}
@@ -997,6 +1054,7 @@
 	data-bearing={bearing.toFixed(2)}
 	data-pitch={pitch.toFixed(2)}
 	data-buildings={buildingsAttr}
+	data-authored-models={authoredDrawn}
 	data-footprints={footprintsAttr}
 	data-atlas-cameras={camerasAttr}
 	data-frame={frame ? `${frame.lat.toFixed(4)},${frame.lon.toFixed(4)}` : ''}
@@ -1008,14 +1066,14 @@
 	<!-- the loading overlay, as the workbench shows it; its own pointer and wheel, so its list scrolls and its controls
 		 click under the scene's capture -->
 	<div class="loading" role="region" aria-label="Loading" onpointerdown={(e) => e.stopPropagation()} onwheel={(e) => e.stopPropagation()}
-		data-testid="{testid}-status" data-error={error ?? earthError ?? atlasError ?? ''}>
+		data-testid="{testid}-status" data-error={sceneError}>
 		<WorldRequestPanel {requests} {progress} floating={false}
-			system={error ?? (loading ? 'Loading the 3D world…' : earthError ?? atlasError ?? '')}
-			systemError={!!(error ?? earthError ?? atlasError)} />
+			system={error ?? (loading ? 'Loading the 3D world…' : sceneError)}
+			systemError={!!sceneError} />
 	</div>
 	{#if !loading && !error}
 		<WorldSceneControls bind:layers {onstick} {flySpeed} onflyspeed={setFlySpeed} onshare={onshare ? shareView : undefined} zoomKeys={ZOOM_PLUS_MINUS.label} ground={!!urls} ortho={!!urls?.orthoUrl} models={!!urls?.modelsUrl} osm={!!urls?.osmUrl} names={!!urls?.namesUrl}
-			atlas={atlasOptions} {testid} />
+			atlas={atlasOptions} authoredModels={!!authoredModels} {testid} />
 	{/if}
 	{#if layers.readout && readout}
 		<div class="readout" role="status" data-testid="{testid}-readout" title="Heights over the ellipsoid, as earth serves them (sea level here is about 44 m)"

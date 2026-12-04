@@ -17,6 +17,8 @@ export type SceneLayers = {
 	ortho: boolean;
 	/** IPR's 3D city models (Prague) */
 	models: boolean;
+	/** street models published by the host */
+	authoredModels: boolean;
 	/** OpenStreetMap's buildings, roads, walls and water (earth's vector tiles): drawn wherever they are, city models or not */
 	osmBuildings: boolean;
 	osmRoads: boolean;
@@ -41,7 +43,7 @@ export type SceneLayers = {
 /** bare ground first (the operator, 2026-11-01): the atlas's points stand on it, and the surface model's roofs and
  * canopy would stand in their way */
 export function defaultLayers(channels: readonly string[]): SceneLayers {
-	return { terrain: 'bare', terrainShown: true, ortho: true, models: true, osmBuildings: true, osmRoads: true, osmWalls: true,
+	return { terrain: 'bare', terrainShown: true, ortho: true, models: true, authoredModels: false, osmBuildings: true, osmRoads: true, osmWalls: true,
 		osmWater: true,
 		atlas: channels[0] ?? null, atlasMiB: DEFAULT_WORLD_POINT_MIB, atlasSizing: initialPointSizing(), cameras: false, names: true, readout: false };
 }
@@ -71,6 +73,7 @@ export function readLayers(saved: string | null, channels: readonly string[]): S
 		terrainShown: typeof v.terrainShown === 'boolean' ? v.terrainShown : d.terrainShown,
 		ortho: typeof v.ortho === 'boolean' ? v.ortho : d.ortho,
 		models: typeof v.models === 'boolean' ? v.models : d.models,
+		authoredModels: typeof v.authoredModels === 'boolean' ? v.authoredModels : d.authoredModels,
 		osmBuildings: typeof v.osmBuildings === 'boolean' ? v.osmBuildings : d.osmBuildings,
 		osmRoads: typeof v.osmRoads === 'boolean' ? v.osmRoads : d.osmRoads,
 		osmWalls: typeof v.osmWalls === 'boolean' ? v.osmWalls : d.osmWalls,

@@ -5,7 +5,7 @@ import { DEFAULT_WORLD_POINT_MIB, WORLD_POINT_BUDGETS } from './worldPointBudget
 
 describe('scene layers', () => {
 	it('starts on bare ground with every layer and the first atlas channel', () => {
-		expect(defaultLayers(['prod', 'beta'])).toEqual({ terrain: 'bare', terrainShown: true, ortho: true, models: true,
+		expect(defaultLayers(['prod', 'beta'])).toEqual({ terrain: 'bare', terrainShown: true, ortho: true, models: true, authoredModels: false,
 			osmBuildings: true, osmRoads: true, osmWalls: true, osmWater: true,
 			atlas: 'prod', atlasMiB: DEFAULT_WORLD_POINT_MIB, atlasSizing: initialPointSizing(), cameras: false, names: true,
 			readout: false });
@@ -13,7 +13,7 @@ describe('scene layers', () => {
 	});
 
 	it('keeps what was chosen', () => {
-		const chosen = { terrain: 'surface', terrainShown: false, ortho: false, models: false, osmBuildings: true, osmRoads: false,
+		const chosen = { terrain: 'surface', terrainShown: false, ortho: false, models: false, authoredModels: true, osmBuildings: true, osmRoads: false,
 			osmWalls: false, osmWater: true,
 			atlas: 'beta', atlasMiB: 256, atlasSizing: { nearPx: 1, farPx: 6, kneeM: 250 }, cameras: true, names: false,
 			readout: true };
@@ -23,7 +23,7 @@ describe('scene layers', () => {
 
 	it('falls back field by field: a channel no longer offered, a bad value, a broken or absent record', () => {
 		const r = readLayers(JSON.stringify({ terrain: 'dsm', ortho: false, atlas: 'gone' }), ['prod']);
-		expect(r).toEqual({ terrain: 'bare', terrainShown: true, ortho: false, models: true, osmBuildings: true, osmRoads: true,
+		expect(r).toEqual({ terrain: 'bare', terrainShown: true, ortho: false, models: true, authoredModels: false, osmBuildings: true, osmRoads: true,
 			osmWalls: true, osmWater: true,
 			atlas: 'prod', atlasMiB: DEFAULT_WORLD_POINT_MIB, atlasSizing: initialPointSizing(), cameras: false, names: true,
 			readout: false });

@@ -10,7 +10,7 @@
 	import { POINT_SIZING } from './pointSizing';
 	import HeightStick from './HeightStick.svelte';
 
-	let { layers = $bindable(), onstick, onshare, flySpeed, onflyspeed, zoomKeys, ground, ortho, models, osm, names, atlas, testid }: {
+	let { layers = $bindable(), onstick, onshare, flySpeed, onflyspeed, zoomKeys, ground, ortho, models, authoredModels, osm, names, atlas, testid }: {
 		layers: SceneLayers;
 		flySpeed: number;
 		onflyspeed: (speed: number) => void;
@@ -25,6 +25,7 @@
 		ortho: boolean;
 		/** the channel has IPR's city models */
 		models: boolean;
+		authoredModels: boolean;
 		/** the channel has OpenStreetMap's vector tiles (buildings, roads, walls, water) */
 		osm: boolean;
 		/** the channel has place names */
@@ -91,7 +92,7 @@
 					{/if}
 				</fieldset>
 			{/if}
-			{#if models || osm || names}
+			{#if models || authoredModels || osm || names}
 				<fieldset>
 					<legend>On the ground</legend>
 					{#if names}
@@ -99,6 +100,9 @@
 					{/if}
 					{#if models}
 						<label title="IPR Praha's 3D city models"><input type="checkbox" bind:checked={layers.models} data-testid="{testid}-models" /> city models</label>
+					{/if}
+					{#if authoredModels}
+						<label><input type="checkbox" bind:checked={layers.authoredModels} data-testid="{testid}-authored-models" /> authored street models</label>
 					{/if}
 					{#if osm}
 						<label title="outlines raised to their tagged height, else 3 m a floor, else 3 m"><input type="checkbox" bind:checked={layers.osmBuildings} data-testid="{testid}-osm-buildings" /> OSM buildings</label>

@@ -12,6 +12,8 @@ import { localAxes } from './compass';
 import { pxPerRad, type View } from './terrainTiles';
 import { WorldRequests, RequestFailure, responseOrThrow } from './worldRequests';
 import { digestHex } from './sha256';
+import { boundedBody } from './verifiedModelBytes';
+import { modelLights } from './modelLights';
 
 export type CityAsset = { id: string; url: string; sha256: string; bytes: number; triangles: number;
 	anchor: Vec3; radius: number; node: string };
@@ -30,22 +32,6 @@ export const MIN_ASSET_PX = 64;
 const RESIDENT = 72;
 // a release is up to 4096 meshes (earth's MAX_RELEASE_ASSETS), ~250 bytes of manifest each
 const MAX_RELEASE_ASSETS = 4096, MAX_MANIFEST_BYTES = 4 * 1024 * 1024;
-
-async function boundedBody(response: Response, limit: number): Promise<ArrayBuffer> {
-	if (!response.body) throw new RequestFailure('Empty city-model response', false);
-	const reader = response.body.getReader(); const chunks: Uint8Array[] = []; let size = 0;
-	try {
-		for (;;) {
-			const { done, value } = await reader.read(); if (done) break;
-			size += value.byteLength;
-			if (size > limit) { await reader.cancel(); throw new RequestFailure('City-model response exceeds its size budget', false); }
-			chunks.push(value);
-		}
-	} finally { reader.releaseLock(); }
-	const result = new Uint8Array(size); let offset = 0;
-	for (const chunk of chunks) { result.set(chunk, offset); offset += chunk.byteLength; }
-	return result.buffer;
-}
 
 export function validateManifest(value: unknown, manifestUrl: string): CityManifest {
 	const m = value as CityManifest;
@@ -100,7 +86,7 @@ export function selectCityAssets(assets: CityAsset[], frame: Frame, camera: Vec3
 	return { desired, capped: candidates.length - desired.length };
 }
 
-function dispose(group: THREE.Object3D) {
+export function disposeModel(group: THREE.Object3D) {
 	group.removeFromParent();
 	group.traverse(o => {
 		const mesh = o as THREE.Mesh;
@@ -158,12 +144,12 @@ export class CityModelTiles {
 	private capped = 0;
 	private tick = 0;
 	private resident = new Map<string, { group: THREE.Group; bytes: number; used: number }>();
-	constructor(private o: { manifestUrl: string; frame: Frame; requests: WorldRequests; onChange: () => void }) {
+	constructor(private o: { manifestUrl: string; frame: Frame; requests: WorldRequests; onChange: () => void;
+		/** Hosts with multiple lit model layers supply one shared rig. */
+		lighting?: boolean }) {
 		this.discovery = o.requests.scope('city-model release'); this.downloads = o.requests.scope('city-model assets');
 		this.group.name = 'IPR city models';
-		this.group.add(new THREE.AmbientLight(0xffffff, 1.5));
-		const sun = new THREE.DirectionalLight(0xffffff, 2); sun.position.set(100, -100, 200);
-		this.group.add(sun, sun.target);
+		if (o.lighting !== false) this.group.add(modelLights(THREE));
 	}
 	get stats() {
 		const jobs = this.o.requests.snapshot().filter(j => j.wanted && [this.discovery, this.downloads].includes(j.scope));
@@ -220,7 +206,7 @@ export class CityModelTiles {
 					const bytes = await boundedBody(response, asset.bytes); signal.throwIfAborted();
 					await checkCityAsset(bytes, asset);
 					const gltf = await new GLTFLoader().parseAsync(bytes, '');
-					if (signal.aborted || this.disposed) { dispose(gltf.scene); signal.throwIfAborted(); return; }
+					if (signal.aborted || this.disposed) { disposeModel(gltf.scene); signal.throwIfAborted(); return; }
 					const group = placeAsset(new THREE.Group(), this.o.frame, asset.anchor);
 					group.add(gltf.scene); group.userData.cityModel = asset;
 					group.visible = this.desired.some(a => a.id === asset.id);
@@ -235,13 +221,13 @@ export class CityModelTiles {
 		for (const [id, r] of [...this.resident].sort((a, b) => a[1].used - b[1].used)) {
 			if (this.resident.size <= RESIDENT && bytes <= MAX_BYTES) break;
 			if (wanted.has(id)) continue;
-			dispose(r.group); this.resident.delete(id); bytes -= r.bytes;
+			disposeModel(r.group); this.resident.delete(id); bytes -= r.bytes;
 			this.o.requests.forget(this.downloads, id);
 		}
 	}
 	dispose() {
 		this.disposed = true; this.o.requests.release(this.discovery); this.o.requests.release(this.downloads);
-		for (const r of this.resident.values()) dispose(r.group);
+		for (const r of this.resident.values()) disposeModel(r.group);
 		this.resident.clear(); this.group.removeFromParent();
 	}
 }
