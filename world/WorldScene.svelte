@@ -47,7 +47,7 @@
 	import { WorldRequests } from './worldRequests';
 	import { layerProgress, type LoadProgress } from './loadProgress';
 	import { followChannels, groundSources, readLayers, type SceneLayers } from './sceneLayers';
-	import { statsReporter, type SceneStats } from './sceneStats';
+	import { atlasStats, statsReporter, type SceneStats } from './sceneStats';
 	import WorldRequestPanel from './WorldRequestPanel.svelte';
 	import WorldSceneControls from './WorldSceneControls.svelte';
 
@@ -695,12 +695,7 @@
 		}
 		lastAsk = ask;
 		settle();
-		reportStats({ settled, atlas: atlas && layers.atlas !== null ? {
-			channel: layers.atlas, budgetMiB: layers.atlasMiB,
-			versions: atlasVersions.map((v) => ({ town: v.town.label, key: v.key, resolution: v.resolution })),
-			points: atlas.summary.points, geometryBytes: atlas.summary.geometryBytes, decodedBytes: atlas.summary.decodedBytes,
-			limited: atlas.summary.limited, idle: atlas.idle, error: atlasError
-		} : null });
+		reportStats({ settled, atlas: atlasStats(layers.atlas, layers.atlasMiB, atlas, atlasVersions, atlasError) });
 	}
 
 	/** every layer loaded and quiet, and the names judged on a frame drawn since the last change (a verdict from
