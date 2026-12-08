@@ -176,6 +176,8 @@
 		right: 8px;
 		/* the panel scrolls within the scene, however short a phone's split leaves it */
 		max-height: calc(100% - var(--world-scene-inset-top, 8px) - 8px);
+		/* nor wider than the scene, on a phone held upright */
+		max-width: calc(100% - 16px);
 		display: flex;
 		flex-direction: column;
 		align-items: flex-end;
@@ -204,6 +206,8 @@
 	}
 	.panel {
 		min-height: 0;
+		max-width: 100%;
+		box-sizing: border-box;
 		overflow: auto;
 		overscroll-behavior: contain;
 		padding: 6px 10px;
@@ -254,8 +258,18 @@
 		align-items: center;
 		gap: 6px;
 		padding: 3px 0;
-		white-space: nowrap;
+		/* one line where the scene is wide enough; wraps rather than pushing the panel off a narrow screen */
+		/* white-space: nowrap; */
 		cursor: pointer;
+	}
+	label > input,
+	label > select {
+		flex: none;
+	}
+	/* the sliders give way first */
+	label > input[type='range'] {
+		flex: 0 1 auto;
+		min-width: 4em;
 	}
 	input[type='number'] {
 		width: 7em;
