@@ -258,6 +258,20 @@ describe('terrain tiles', () => {
 		expect(tt.o.frame).toBe(b);
 	});
 
+	it('a lower detail selects fewer tiles: the budget, which the horizon spends before the error stops it (ea31)', () => {
+		const frame = new Frame(50.187, 14.661, 230);
+		const tt = new TerrainTiles(THREE, { tileUrl: 'http://e/{z}/{x}/{y}', frame, requests: new WorldRequests(), globe: false });
+		const view: View = { dir: [1, 0, 0], fovY: 55, aspect: 1.6, heightPx: 900 };
+		const count = () => selectTiles(frame, [0, 0, 20], { ...tt.o }, view).length;
+		const full = count();
+		expect(tt.setDetail(1, 1)).toBe(false);
+		expect(tt.setDetail(0.5, 1)).toBe(true);
+		expect(tt.setDetail(0.5, 1)).toBe(false);
+		expect(count()).toBeLessThan(full * 0.6);
+		expect(tt.setDetail(1, 1)).toBe(true);
+		expect(count()).toBe(full);
+	});
+
 	it('fills a hole ring by ring from its edge, marks it, and leaves a hole too wide alone', () => {
 		const n = 9;
 		const h = new Float32Array(n * n).fill(100);

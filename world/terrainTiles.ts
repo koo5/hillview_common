@@ -826,6 +826,7 @@ export class TerrainTiles {
 		// reading that turned out to be a stale names verdict; measured honestly it did not help
 		// (Melnik 81 % at 220, 76 % at 400).
 		this.o = { minZ: 0, maxZ: 18, pixelError: 3, maxTiles: 220, radiusM: Infinity, orthoMaxZ: 20, photoDetail: 1, ...opts };
+		this.full = { pixelError: this.o.pixelError, maxTiles: this.o.maxTiles };
 		this.group = new THREE.Group();
 		this.group.name = 'terrain';
 		if (opts.globe !== false) {
@@ -947,10 +948,17 @@ export class TerrainTiles {
 		return photoDz(t.z, px * this.o.photoDetail, this.o.maxZ, this.o.orthoMaxZ);
 	}
 
-	/** how coarse the ground may be (pixelError) and its photo (photoDetail); whether that changed, so the caller asks
-	 * the tiles again. A coarser photo is asked for by tiles still to get one; one already drawn finer stays */
-	setDetail(pixelError: number, photoDetail: number): boolean {
-		if (this.o.pixelError === pixelError && this.o.photoDetail === photoDetail) return false;
+	/** the detail given at construction, which setDetail scales */
+	private full: { pixelError: number; maxTiles: number };
+
+	/** The ground's detail, a share of the full (1): the tile budget scaled by it and the pixel error by its inverse,
+	 * since the selection splits the tiles that look biggest until the budget is spent, and from a town the horizon spends
+	 * it before the error stops it (ea31: a pixel error of 6 alone drew the same 734k triangles as 3). The photo's detail
+	 * (photoDetail) too. Whether that changed, so the caller asks the tiles again; a photo already drawn finer stays */
+	setDetail(detail: number, photoDetail: number): boolean {
+		const maxTiles = Math.max(8, Math.round(this.full.maxTiles * detail)), pixelError = this.full.pixelError / detail;
+		if (this.o.maxTiles === maxTiles && this.o.pixelError === pixelError && this.o.photoDetail === photoDetail) return false;
+		this.o.maxTiles = maxTiles;
 		this.o.pixelError = pixelError;
 		this.o.photoDetail = photoDetail;
 		return true;
