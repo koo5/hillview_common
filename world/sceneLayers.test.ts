@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { defaultLayers, groundSources, readLayers } from './sceneLayers';
+import { defaultLayers, followChannels, groundSources, layersSaid, readLayers } from './sceneLayers';
 import { POINT_SIZING, initialPointSizing } from './pointSizing';
 import { DEFAULT_WORLD_POINT_MIB, WORLD_POINT_BUDGETS } from './worldPointBudget';
 
@@ -39,6 +39,14 @@ describe('scene layers', () => {
 		expect(readLayers('7', ['prod'])).toEqual(defaultLayers(['prod']));
 	});
 
+	it('follows the channels a host offers: none stays none, an offered choice stays, a withdrawn one takes the first', () => {
+		expect(followChannels(null, ['pin-full-a'])).toBeNull();
+		expect(followChannels('pin-full-b', ['pin-full-a', 'pin-full-b'])).toBe('pin-full-b');
+		// a host flicking between two pins offers one at a time
+		expect(followChannels('pin-full-a', ['pin-full-b'])).toBe('pin-full-b');
+		expect(followChannels('prod', [])).toBeNull();
+	});
+
 	it('builds the ground from the photo\'s choice alone: hiding the terrain reads nothing again', () => {
 		const urls = { tileUrl: 'https://earth.example/t/1/terrain/bare/{z}/{x}/{y}.q16', orthoUrl: 'https://earth.example/t/2/ortho/{z}/{x}/{y}.jpg' };
 		// what it reads is what the scene's ground effect depends on: the photo's choice, never the terrain's visibility
@@ -57,5 +65,16 @@ describe('scene layers', () => {
 		expect(readLayers(JSON.stringify({ terrain: 'surface' }), ['prod'])).toEqual({ ...defaultLayers(['prod']), terrain: 'surface' });
 		for (const bad of [100, String(chosen), 2048, 0, null])
 			expect(readLayers(JSON.stringify({ atlasMiB: bad }), ['prod']).atlasMiB).toBe(DEFAULT_WORLD_POINT_MIB);
+	});
+
+	it('says the layers drawn, short: a hidden terrain draws no photo, and no atlas is no budget', () => {
+		const all = { ...defaultLayers(['prod']), terrain: 'surface' as const, terrainShown: true, ortho: true, models: true,
+			authoredModels: true, osmBuildings: true, osmRoads: true, osmWalls: true, osmWater: true, atlas: 'prod',
+			atlasMiB: 128, cameras: true, names: true };
+		expect(layersSaid(all)).toBe('surface+ortho+models+authored+buildings+roads+walls+water+atlas128+cameras+names');
+		const none = { ...all, terrainShown: false, models: false, authoredModels: false, osmBuildings: false,
+			osmRoads: false, osmWalls: false, osmWater: false, atlas: null, cameras: false, names: false };
+		expect(layersSaid(none)).toBe('none');
+		expect(layersSaid({ ...none, osmRoads: true, atlas: 'prod' })).toBe('roads+atlas128');
 	});
 });

@@ -48,6 +48,12 @@ export function defaultLayers(channels: readonly string[]): SceneLayers {
 		atlas: channels[0] ?? null, atlasMiB: DEFAULT_WORLD_POINT_MIB, atlasSizing: initialPointSizing(), cameras: false, names: true, readout: false };
 }
 
+/** The atlas choice when the host offers other channels (the workbench's pins): "none" stays none, a channel still
+ * offered stays chosen, and otherwise the first offered is taken, so a host offering one channel chooses it. */
+export function followChannels(atlas: string | null, channels: readonly string[]): string | null {
+	return atlas === null || channels.includes(atlas) ? atlas : (channels[0] ?? null);
+}
+
 /**
  * What the ground is built from: the terrain model's tiles and, when chosen, the aerial photo. The terrain's
  * visibility is not read: hiding it only stops its drawing, where building the ground again would read every
@@ -78,11 +84,21 @@ export function readLayers(saved: string | null, channels: readonly string[]): S
 		osmRoads: typeof v.osmRoads === 'boolean' ? v.osmRoads : d.osmRoads,
 		osmWalls: typeof v.osmWalls === 'boolean' ? v.osmWalls : d.osmWalls,
 		osmWater: typeof v.osmWater === 'boolean' ? v.osmWater : d.osmWater,
-		atlas: v.atlas === null || (typeof v.atlas === 'string' && channels.includes(v.atlas)) ? v.atlas : d.atlas,
+		atlas: v.atlas === null || typeof v.atlas === 'string' ? followChannels(v.atlas, channels) : d.atlas,
 		atlasMiB: (WORLD_POINT_BUDGETS as readonly unknown[]).includes(v.atlasMiB) ? (v.atlasMiB as number) : d.atlasMiB,
 		atlasSizing: readPointSizing(v.atlasSizing),
 		cameras: typeof v.cameras === 'boolean' ? v.cameras : d.cameras,
 		names: typeof v.names === 'boolean' ? v.names : d.names,
 		readout: typeof v.readout === 'boolean' ? v.readout : d.readout
 	};
+}
+
+/** the layers chosen to be drawn, short (a perf report's: a frame's cost depends on them) */
+export function layersSaid(l: SceneLayers): string {
+	const on: [boolean, string][] = [
+		[l.terrainShown, l.terrain], [l.terrainShown && l.ortho, 'ortho'], [l.models, 'models'],
+		[l.authoredModels, 'authored'], [l.osmBuildings, 'buildings'], [l.osmRoads, 'roads'], [l.osmWalls, 'walls'],
+		[l.osmWater, 'water'], [l.atlas !== null, `atlas${l.atlasMiB}`], [l.cameras, 'cameras'], [l.names, 'names']
+	];
+	return on.filter(([drawn]) => drawn).map(([, said]) => said).join('+') || 'none';
 }

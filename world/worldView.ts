@@ -82,3 +82,43 @@ export interface WorldView {
 	pitch: number;
 	fov: number;
 }
+
+/** A VIEW LINK'S CAMERA, one codec for every host: each host writes and reads the same six values, so one link is one
+ * view in all of them. A host adds its own values beside them. */
+export const WORLD_VIEW_DEFAULTS = { pitch: -5, fov: 55 } as const;
+
+/** The view's values for a link, at the precisions the app's link has always had (decimals: about 1 mm of latitude,
+ * 1 cm of altitude, 1e-4 degree of turn). */
+export function worldViewParams(view: WorldView): Record<keyof WorldView, string> {
+	return {
+		lat: view.lat.toFixed(8),
+		lon: view.lon.toFixed(8),
+		altitude: view.altitude.toFixed(2),
+		bearing: view.bearing.toFixed(4),
+		pitch: view.pitch.toFixed(4),
+		fov: view.fov.toFixed(4)
+	};
+}
+
+/** A link's camera: each value that is there, a number, and within what it can mean; any other is absent, never
+ * clamped. Pitch and fov fall back on the usual first view; the rest stay the host's to choose (its own location). */
+export function readWorldView(params: URLSearchParams): Partial<WorldView> & { pitch: number; fov: number } {
+	const within = (key: keyof WorldView, lo: number, hi: number): number | undefined => {
+		const raw = params.get(key);
+		if (raw === null || raw.trim() === '') return undefined;
+		const n = Number(raw);
+		return Number.isFinite(n) && n >= lo && n <= hi ? n : undefined;
+	};
+	const view: Partial<WorldView> = {
+		lat: within('lat', -90, 90),
+		lon: within('lon', -180, 180),
+		altitude: within('altitude', -Infinity, Infinity),
+		bearing: within('bearing', -Infinity, Infinity)
+	};
+	const present = Object.fromEntries(Object.entries(view).filter(([, v]) => v !== undefined)) as Partial<WorldView>;
+	return {
+		...present,
+		pitch: within('pitch', -90, 90) ?? WORLD_VIEW_DEFAULTS.pitch,
+		fov: within('fov', 0.1, 120) ?? WORLD_VIEW_DEFAULTS.fov
+	};
+}
