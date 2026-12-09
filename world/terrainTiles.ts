@@ -55,6 +55,8 @@ export type TerrainOptions = {
 	orthoUrl?: string;
 	/** the finest ortho zoom to ask for (the mosaic at maxZ) */
 	orthoMaxZ?: number;
+	/** the photo's detail: 1 as big as the tile is on screen, 0.5 as if half as big (a zoom coarser) */
+	photoDetail?: number;
 	/** where the orthophoto has imagery, [w, s, e, n] degrees (earth's ortho release): a tile wholly outside asks for
 	 * none; unset, every tile asks */
 	orthoExtent?: [number, number, number, number];
@@ -823,7 +825,7 @@ export class TerrainTiles {
 		// 220, doubled when zoomed in (budgetFor). Raising it to 400 was tried (2026-10-02) on a
 		// reading that turned out to be a stale names verdict; measured honestly it did not help
 		// (Melnik 81 % at 220, 76 % at 400).
-		this.o = { minZ: 0, maxZ: 18, pixelError: 3, maxTiles: 220, radiusM: Infinity, orthoMaxZ: 20, ...opts };
+		this.o = { minZ: 0, maxZ: 18, pixelError: 3, maxTiles: 220, radiusM: Infinity, orthoMaxZ: 20, photoDetail: 1, ...opts };
 		this.group = new THREE.Group();
 		this.group.name = 'terrain';
 		if (opts.globe !== false) {
@@ -939,10 +941,19 @@ export class TerrainTiles {
 			const b = tileLonLat(t.z, t.x, t.y);
 			if (b.e <= ex[0] || ex[2] <= b.w || b.n <= ex[1] || ex[3] <= b.s) return null;
 		}
-		if (!this.looked || !t.h) return photoDz(t.z, 256, this.o.maxZ, this.o.orthoMaxZ);
+		if (!this.looked || !t.h) return photoDz(t.z, 256 * this.o.photoDetail, this.o.maxZ, this.o.orthoMaxZ);
 		if (t.hMean === undefined) return null;
 		const px = screenSizePx(this.o.frame, this.looked.cam, this.looked.view, t.z, t.x, t.y, t.hMean);
-		return photoDz(t.z, px, this.o.maxZ, this.o.orthoMaxZ);
+		return photoDz(t.z, px * this.o.photoDetail, this.o.maxZ, this.o.orthoMaxZ);
+	}
+
+	/** how coarse the ground may be (pixelError) and its photo (photoDetail); whether that changed, so the caller asks
+	 * the tiles again. A coarser photo is asked for by tiles still to get one; one already drawn finer stays */
+	setDetail(pixelError: number, photoDetail: number): boolean {
+		if (this.o.pixelError === pixelError && this.o.photoDetail === photoDetail) return false;
+		this.o.pixelError = pixelError;
+		this.o.photoDetail = photoDetail;
+		return true;
 	}
 
 	private pump() {

@@ -34,7 +34,8 @@
 	import type { WorldView } from './worldView';
 	import { credits as earthCredits, layerUrls, loadEarth, type Credit, type Earth } from './earth';
 	import { SOURCE_NAMES, TerrainTiles, horizonM, zoomOf } from './terrainTiles';
-	import { DepthTarget, createWorldRenderer, type DepthMode } from './renderer';
+	import { DepthTarget, createWorldRenderer, rendererName, type DepthMode } from './renderer';
+	import { antialiased, qualitySaid, terrainErrorPx } from './sceneQuality';
 	import { LabelPool } from './labelPool';
 	import { WorldNames } from './worldNames';
 	import { ViewGate, cameraView } from './view';
@@ -43,6 +44,7 @@
 	import type { AuthoredModels } from './authoredModels';
 	import { modelLights } from './modelLights';
 	import type { FootprintTiles, OsmKinds } from './footprintTiles';
+	import type { MvtWorker } from './mvtWorker';
 	import type { AtlasCameras, AtlasCamerasTown } from './atlasCameras';
 	import { WorldRequests } from './worldRequests';
 	import { layerProgress, type LoadProgress } from './loadProgress';
@@ -234,10 +236,18 @@
 	/** the moving frames' meter (framePerf); the last burst, for the readout */
 	let meter: BurstMeter | null = null;
 	let perf = $state.raw<ScenePerf | null>(null);
-	let perfIdle: ReturnType<typeof setTimeout> | 0 = 0;
+	/** pending while the view moves: it rests once this fires (IDLE_MS after the last moving frame) */
+	let restTimer: ReturnType<typeof setTimeout> | 0 = 0;
 	let longTasks: PerformanceObserver | null = null;
-	/** the camera as last drawn: a frame that moves it is measured */
+	/** the camera as last drawn: a frame that moves it is a moving frame */
 	let drawnPose = '';
+	/** OpenStreetMap's tiles read off the renderer's thread, for the scene's life */
+	let mvtWorker: MvtWorker | null = null;
+	/** the renderer's own pixel ratio, the full resolution; a moving frame draws at a fraction of it */
+	let basePixelRatio = 1;
+	/** the frame drawn in software (the browser's renderer name), null where not said; and the canvas's MSAA */
+	let software: boolean | null = null;
+	let antialias = true;
 	let destroyed = false;
 	const abort = new AbortController();
 
@@ -369,12 +379,14 @@
 			draw();
 		});
 		if (!up || !tileUrl) return;
-		import('./footprintTiles').then(({ FootprintTiles }) => {
+		Promise.all([import('./footprintTiles'), import('./mvtWorker')]).then(([{ FootprintTiles }, { MvtWorker }]) => {
 			if (destroyed || generation !== footprintsGeneration || !frame || !three) return;
+			mvtWorker ??= new MvtWorker();
 			footprints = new FootprintTiles(three, { format: 'mvt', tileUrl, frame, requests, maxTiles: 36, kinds: osmKinds,
 				ground: (lat, lon) => terrain?.groundAt(lat, lon) ?? null,
 				groundSettled: () => !!terrain && terrain.stats.wanted > 0 && terrain.settled,
-				groundAt: (lat, lon) => terrain?.groundAt(lat, lon)?.h ?? null, onChange: changed });
+				groundAt: (lat, lon) => terrain?.groundAt(lat, lon)?.h ?? null, onChange: changed, decode: mvtWorker.decode });
+			footprints.setSolid(layers.quality.solidBuildings);
 			scene!.add(footprints.group);
 			changed();
 		}).catch((e) => { error = `footprints: ${e instanceof Error ? e.message : String(e)}`; });
@@ -387,6 +399,20 @@
 			footprints.setKinds(kinds);
 			changed();
 		});
+	});
+	/** the buildings' walls solid or see-through, as chosen: the tiles standing change at once */
+	$effect(() => {
+		const solid = layers.quality.solidBuildings;
+		untrack(() => {
+			footprints?.setSolid(solid);
+			draw();
+		});
+	});
+	/** a frame's cost chosen anew (sceneQuality): the next frame draws by it (antialiasing is read at start only) */
+	$effect(() => {
+		const q = layers.quality;
+		void [q.movingScale, q.namesAtRest, q.terrainErrorPx, q.terrainCoarserMoving, q.photoDetail];
+		untrack(() => draw());
 	});
 
 	/** the atlas's point sizing chosen: set on the open cloud, which reads nothing again */
@@ -654,32 +680,44 @@
 		camera.near = depthMode === 'reversed' ? 0.05 : 0.5;
 		camera.far = Math.max(5_000, horizonM(flying ? flownEyeM : Math.max(eyeM, (view?.altitude ?? standOn) - standOn)) * 1.5 + 50_000);
 		camera.updateProjectionMatrix();
+		// the view moves while its camera changes and until it has rested IDLE_MS; the frame after that is drawn in full
+		const pose = [...cam, ...camera.quaternion.toArray(), camera.fov].join();
+		const moved = drawnPose !== '' && pose !== drawnPose;
+		const moving = moved || restTimer !== 0;
+		const q = layers.quality;
+		const ratio = moving ? basePixelRatio * q.movingScale : basePixelRatio;
+		if (renderer.getPixelRatio() !== ratio) renderer.setPixelRatio(ratio);
+		const detailChanged = terrain?.setDetail(terrainErrorPx(q, moving), q.photoDetail) ?? false;
 		const v = cameraView(camera, scratch!, host.clientHeight || 800);
-		const ask = gate.state(cam, v, performance.now());
+		const ask = gate.state(cam, v, performance.now(), detailChanged);
 		if (ask === 'due') {
 			lastChange = performance.now();
 			terrain?.update(cam, v);
 			buildings?.update(cam, v);
 			footprints?.update(cam, v);
-			atlas?.update(camera, renderer.getDrawingBufferSize(new three!.Vector2()).y, depthMode === 'reversed');
+			// planned for the full resolution, so a moving frame's lower one does not plan the points again
+			atlas?.update(camera, Math.floor((host.clientHeight || 800) * basePixelRatio), depthMode === 'reversed');
 		}
 		// drawn only on change: a view the gate held back is asked for once its interval is up
 		else if (ask === 'soon' && !retry) retry = setTimeout(() => { retry = 0; draw(); }, gate.interval);
 		// the atlas's waiting blocks join this frame, up to its upload cap (ea14 A-1); more ask for the next frame
 		atlas?.beforeRender();
-		if (labelPool) {
+		if (labelPool && !(moving && q.namesAtRest)) {
 			// drawn where its depth can be read, so the names can be judged against it
 			const size = renderer.getDrawingBufferSize(new three!.Vector2());
-			depthTarget ??= new DepthTarget(three!, size.x, size.y, depthMode ?? 'standard');
+			depthTarget ??= new DepthTarget(three!, size.x, size.y, depthMode ?? 'standard', antialias);
 			depthTarget.setSize(size.x, size.y);
 			depthTarget.render(renderer, scene, camera);
 			drawNames(depthTarget.target.depthTexture);
 		} else {
 			renderer.render(scene, camera);
-			// no names, no target: half-float with 4 samples is ~37 MB of a phone's GPU (RECON-UI)
-			depthTarget?.dispose();
-			depthTarget = null;
-			if (namesAttr || worldNames) drawNames(null);
+			// no names, no target: half-float with 4 samples is ~37 MB of a phone's GPU (RECON-UI). Names judged at rest
+			// keep it, and their last verdicts, while the view moves
+			if (!labelPool) {
+				depthTarget?.dispose();
+				depthTarget = null;
+			}
+			if (labelPool || namesAttr || worldNames) drawNames(null);
 		}
 		const st = terrain?.stats;
 		tiles = st ? `${st.ready}/${st.wanted}${st.failed ? ` failed ${st.failed}` : ''}` : '';
@@ -708,33 +746,31 @@
 		lastAsk = ask;
 		settle();
 		reportStats({ settled, atlas: atlasStats(layers.atlas, layers.atlasMiB, atlas, atlasVersions, atlasError) });
-		const pose = [...cam, ...camera.quaternion.toArray(), camera.fov].join();
-		if (meter && pose !== drawnPose) {
+		if (moved) {
 			const r = renderer.info.render;
-			meter.frame(t0, performance.now(), { calls: r.calls, triangles: r.triangles, points: r.points });
-			if (perfIdle) clearTimeout(perfIdle);
-			perfIdle = setTimeout(() => { perfIdle = 0; meter?.end(); }, IDLE_MS);
+			meter?.frame(t0, performance.now(), { calls: r.calls, triangles: r.triangles, points: r.points });
+			if (restTimer) clearTimeout(restTimer);
+			restTimer = setTimeout(rest, IDLE_MS);
 		}
 		drawnPose = pose;
 	}
 
-	/** the frame is drawn on the CPU: the renderer's name says a software rasterizer (no name read: null) */
-	function softwareOf(r: THREE_NS.WebGLRenderer): boolean | null {
-		const gl = r.getContext();
-		const info = gl.getExtension('WEBGL_debug_renderer_info');
-		const name: unknown = gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
-		return typeof name === 'string' && name ? isSoftwareRenderer(name) : null;
+	/** the view has rested: its burst is reported, and the frame is drawn again in full */
+	function rest() {
+		restTimer = 0;
+		meter?.end();
+		draw();
 	}
 
-	function startMeter(r: THREE_NS.WebGLRenderer, THREE: typeof THREE_NS) {
+	function startMeter(r: THREE_NS.WebGLRenderer) {
 		// every pass of a frame counted (names draw it through a target, then copy it): reset at each render()
 		r.info.autoReset = false;
-		const software = softwareOf(r);
 		const observed = typeof PerformanceObserver !== 'undefined' &&
 			(PerformanceObserver.supportedEntryTypes ?? []).includes('longtask');
 		meter = new BurstMeter((burst) => {
-			const size = r.getDrawingBufferSize(new THREE.Vector2());
-			perf = { ...burst, layers: layersSaid(layers), dpr: r.getPixelRatio(), width: size.x, height: size.y, software };
+			perf = { ...burst, layers: layersSaid(layers), quality: qualitySaid(layers.quality, antialias),
+				dpr: basePixelRatio, width: Math.floor(host.clientWidth * basePixelRatio),
+				height: Math.floor(host.clientHeight * basePixelRatio), software };
 			onperf?.(perf);
 		}, observed);
 		if (observed) {
@@ -944,8 +980,12 @@
 			const THREE = await import('three');
 			if (destroyed) return;
 			three = THREE;
-			({ renderer, depthMode } = createWorldRenderer(THREE, { reversed: true }));
-			startMeter(renderer, THREE);
+			const name = rendererName();
+			software = name === null ? null : isSoftwareRenderer(name);
+			antialias = antialiased(layers.quality.antialias, software);
+			({ renderer, depthMode } = createWorldRenderer(THREE, { reversed: true, antialias }));
+			basePixelRatio = renderer.getPixelRatio();
+			startMeter(renderer);
 			scratch = new THREE.Vector3();
 			flight = new Flight(THREE, flyKeys, flySpeed);
 			renderer.domElement.dataset.testid = `${testid}-canvas`;
@@ -1076,11 +1116,12 @@
 		if (gestureFrame) cancelAnimationFrame(gestureFrame);
 		if (stickFrame) cancelAnimationFrame(stickFrame);
 		if (foldTimer) clearTimeout(foldTimer);
-		if (perfIdle) clearTimeout(perfIdle);
+		if (restTimer) clearTimeout(restTimer);
 		longTasks?.disconnect();
 		atlas?.dispose();
 		buildings?.dispose();
 		footprints?.dispose();
+		mvtWorker?.dispose();
 		atlasCameras?.dispose();
 		labelPool?.dispose();
 		worldNames?.dispose();

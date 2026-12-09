@@ -284,3 +284,11 @@ export function mvtOsm(layers: MvtLayer[], z: number, x: number, y: number): Osm
 	return { buildings: mvtBuildings(layers, z, x, y), roads: mvtLines(layers, 'road', z, x, y),
 		walls: mvtLines(layers, 'wall', z, x, y), water: mvtLines(layers, 'water', z, x, y) };
 }
+
+/** a vector tile's bytes, read as the scene draws them (mvtDecode.worker.ts runs it off the renderer's thread) */
+export function decodeOsmTile(bytes: ArrayBuffer, z: number, x: number, y: number): OsmTile {
+	return mvtOsm(decodeMvt(new Uint8Array(bytes)), z, x, y);
+}
+
+/** how FootprintTiles reads a vector tile's bytes */
+export type OsmDecode = (bytes: ArrayBuffer, z: number, x: number, y: number) => Promise<OsmTile>;

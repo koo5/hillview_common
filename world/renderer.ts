@@ -9,10 +9,21 @@ export type DepthMode = 'reversed' | 'standard';
 type Item = { groupOrder: number; renderOrder: number; z: number; id: number;
 	material: { id: number }; materialVariant?: number };
 
-/** `reversed: false` asks for the old mapping: a way back if a GPU gets reversed-Z wrong */
-export function createWorldRenderer(THREE: typeof THREE_NS, opts: { reversed: boolean }):
+/** the browser's renderer name, from a context made only to read it (null where it is not said) */
+export function rendererName(): string | null {
+	const gl = document.createElement('canvas').getContext('webgl2');
+	if (!gl) return null;
+	const info = gl.getExtension('WEBGL_debug_renderer_info');
+	const name: unknown = gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
+	gl.getExtension('WEBGL_lose_context')?.loseContext();
+	return typeof name === 'string' && name ? name : null;
+}
+
+/** `reversed: false` asks for the old mapping: a way back if a GPU gets reversed-Z wrong. `antialias` is the canvas's
+ * MSAA, fixed for the context's life */
+export function createWorldRenderer(THREE: typeof THREE_NS, opts: { reversed: boolean; antialias: boolean }):
 	{ renderer: THREE_NS.WebGLRenderer; depthMode: DepthMode } {
-	const renderer = new THREE.WebGLRenderer({ antialias: true, reversedDepthBuffer: opts.reversed });
+	const renderer = new THREE.WebGLRenderer({ antialias: opts.antialias, reversedDepthBuffer: opts.reversed });
 	const depthMode: DepthMode = renderer.capabilities.reversedDepthBuffer ? 'reversed' : 'standard';
 	if (depthMode === 'reversed') {
 		// THREE r185 REVERSES ITS WHOLE RENDER LISTS under a reversed depth buffer -- to turn
@@ -45,11 +56,11 @@ export class DepthTarget {
 	private quadCam: THREE_NS.OrthographicCamera;
 	private quad: THREE_NS.Mesh;
 
-	constructor(THREE: typeof THREE_NS, w: number, h: number, depthMode: DepthMode) {
+	constructor(THREE: typeof THREE_NS, w: number, h: number, depthMode: DepthMode, antialias: boolean) {
 		this.target = new THREE.WebGLRenderTarget(w, h, {
 			// linear colour through the copy, as the canvas would have it
 			type: THREE.HalfFloatType,
-			samples: 4,
+			samples: antialias ? 4 : 0,
 			depthTexture: new THREE.DepthTexture(w, h, depthMode === 'reversed' ? THREE.FloatType : undefined)
 		});
 		this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2),

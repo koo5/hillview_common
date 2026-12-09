@@ -8,6 +8,7 @@
 	import { FLY_LAYOUTS, MIN_FLY_MPS, MAX_FLY_MPS } from './flight';
 	import { WORLD_POINT_BUDGETS } from './worldPointBudget';
 	import { POINT_SIZING } from './pointSizing';
+	import { QUALITY } from './sceneQuality';
 	import HeightStick from './HeightStick.svelte';
 
 	let { layers = $bindable(), onstick, onshare, flySpeed, onflyspeed, zoomKeys, ground, ortho, models, authoredModels, osm, names, atlas, testid }: {
@@ -122,6 +123,57 @@
 			<fieldset>
 				<legend>Readout</legend>
 				<label><input type="checkbox" bind:checked={layers.readout} data-testid="{testid}-readout-toggle" /> heights (camera, ground, landings)</label>
+			</fieldset>
+			<!-- what a frame may cost (sceneQuality): the moving choices apply until the view rests, then it is drawn in full -->
+			<fieldset data-testid="{testid}-quality">
+				<legend>Performance</legend>
+				<label title="drawn at this share of the resolution while the view moves, in full once it rests">
+					while moving
+					<select bind:value={layers.quality.movingScale} data-testid="{testid}-quality-moving-scale">
+						{#each QUALITY.movingScale as s (s)}
+							<option value={s}>{s === 1 ? 'full' : `${Math.round(s * 100)} %`} resolution</option>
+						{/each}
+					</select>
+				</label>
+				<label title="twice as coarse while the view moves, refined once it rests">
+					<input type="checkbox" bind:checked={layers.quality.terrainCoarserMoving} data-testid="{testid}-quality-terrain-moving" /> coarser terrain while moving
+				</label>
+				{#if names}
+					<label title="which names the hills hide is worked out once the view rests (cheaper), or on every frame">
+						<input type="checkbox" bind:checked={layers.quality.namesAtRest} data-testid="{testid}-quality-names-at-rest" /> place names checked once still
+					</label>
+				{/if}
+				<label title="how far the terrain may be off on screen: more is coarser, with fewer tiles to load and draw">
+					terrain detail
+					<select bind:value={layers.quality.terrainErrorPx} data-testid="{testid}-quality-terrain-px">
+						{#each QUALITY.terrainErrorPx as px (px)}
+							<option value={px}>{px} px</option>
+						{/each}
+					</select>
+				</label>
+				{#if ortho}
+					<label title="the aerial photo as sharp as the screen needs, or a zoom or two coarser: less to load and hold">
+						photo detail
+						<select bind:value={layers.quality.photoDetail} data-testid="{testid}-quality-photo">
+							{#each QUALITY.photoDetail as d (d)}
+								<option value={d}>{d === 1 ? 'full' : d === 0.5 ? 'half' : 'quarter'}</option>
+							{/each}
+						</select>
+					</label>
+				{/if}
+				<label title="smooth edges; auto leaves them off where the browser draws without a GPU. Applies when the 3D view opens">
+					smooth edges
+					<select bind:value={layers.quality.antialias} data-testid="{testid}-quality-antialias">
+						<option value="auto">auto</option>
+						<option value="on">on</option>
+						<option value="off">off</option>
+					</select>
+				</label>
+				{#if osm}
+					<label title="no see-through walls: cheaper to draw, and the nearest wall hides the rest">
+						<input type="checkbox" bind:checked={layers.quality.solidBuildings} data-testid="{testid}-quality-solid-buildings" /> solid OSM buildings
+					</label>
+				{/if}
 			</fieldset>
 			{#if atlas.length}
 				<fieldset>

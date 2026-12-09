@@ -22,7 +22,7 @@
  */
 import type * as THREE_NS from 'three';
 import { Frame, rigid, type Vec3 } from './geodesy';
-import { decodeMvt, mvtOsm, type FlatLine, type OsmTile } from './mvt';
+import type { FlatLine, OsmDecode, OsmTile } from './mvt';
 import { WorldRequests, responseOrThrow, requestHeaders } from './worldRequests';
 import { REF_VIEW, inFrustum, pxPerRad, tileLonLat, tileOf, type View } from './terrainTiles';
 
@@ -82,7 +82,25 @@ export function selectMapTiles(frame: Frame, cam: Vec3, radiusM: number, max: nu
 	return out.sort((a, b) => Number(b.inView) - Number(a.inView) || a.d - b.d).slice(0, max).map((t) => [t.x, t.y]);
 }
 
-/** One tile's map as a group of merged line sets and one translucent wall mesh. */
+const WALLS = 'building walls';
+
+/** The buildings' walls see-through (the ground and points behind them show; blended, unsorted, so each wall behind
+ * another is drawn too) or solid (no blending, the nearest wall hides the rest: cheaper to draw). */
+export function lookOfWalls(m: THREE_NS.MeshBasicMaterial, solid: boolean) {
+	m.transparent = !solid;
+	m.opacity = solid ? 1 : 0.22;
+	m.depthWrite = solid;
+	m.color.setHex(solid ? 0xb09a7c : 0x6b4a1f);
+	m.needsUpdate = true;
+}
+
+/** a tile's walls in the look chosen */
+function lookOfTile(group: THREE_NS.Group | undefined, solid: boolean) {
+	const walls = group?.getObjectByName(WALLS) as THREE_NS.Mesh<THREE_NS.BufferGeometry, THREE_NS.MeshBasicMaterial> | undefined;
+	if (walls) lookOfWalls(walls.material, solid);
+}
+
+/** One tile's map as a group of merged line sets and one wall mesh (see-through until lookOfWalls says solid). */
 export function buildMapTile(THREE: Three, frame: Frame, t: MapTile, replaced = new Set<string>()): THREE_NS.Group {
 	const b = tileLonLat(t.z, t.x, t.y);
 	const centre = frame.fromGeodetic((b.n + b.s) / 2, (b.w + b.e) / 2, frame.h);
@@ -121,9 +139,10 @@ export function buildMapTile(THREE: Three, frame: Frame, t: MapTile, replaced = 
 	if (faces.length) {
 		const g = new THREE.BufferGeometry();
 		g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(faces), 3));
-		grp.add(new THREE.Mesh(g, new THREE.MeshBasicMaterial({
-			color: 0x6b4a1f, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false
-		})));
+		const walls = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+		walls.name = WALLS;
+		lookOfWalls(walls.material, false);
+		grp.add(walls);
 	}
 	const lines = (items: Line[] | undefined, colour: number, lift: number) => {
 		const arr: number[] = [];
@@ -246,6 +265,7 @@ export class FootprintTiles {
 		for (const tile of this.tiles.values()) if (tile.data?.buildings.some(b => changed.has(`way/${b.id}`))) {
 			tile.group?.removeFromParent(); disposeGroup(tile.group);
 			tile.group = buildMapTile(this.THREE, this.o.frame, tile.data, this.replaced);
+			lookOfTile(tile.group, this.solid);
 			rebuilt = true;
 		}
 		if (rebuilt) { this.version++; this.compose(); this.o.onChange?.(); }
@@ -258,6 +278,13 @@ export class FootprintTiles {
 		if (k && k.buildings === next.buildings && k.roads === next.roads && k.walls === next.walls && k.water === next.water) return;
 		this.kinds = { ...next };
 		for (const t of this.tiles.values()) if (t.flat) t.groundZ = undefined;
+	}
+	/** the buildings' walls solid (lookOfWalls): every tile drawn takes the change at once */
+	private solid = false;
+	setSolid(solid: boolean) {
+		if (solid === this.solid) return;
+		this.solid = solid;
+		for (const t of this.tiles.values()) lookOfTile(t.group, solid);
 	}
 	/** bumped whenever a tile becomes ready */
 	version = 0;
@@ -275,12 +302,15 @@ export class FootprintTiles {
 			groundSettled?: () => boolean;
 			/** format 'mvt': the layers drawn at first (setKinds) */
 			kinds?: OsmKinds;
+			/** format 'mvt': how a tile's bytes are read (the scene: MvtWorker, off the renderer's thread) */
+			decode?: OsmDecode;
 			onChange?: () => void }
 	) {
 		if (o.format === 'mvt' && !o.ground) throw new Error('footprints: vector tiles carry no heights, so they need `ground`');
 		if (o.format === 'mvt' && !o.kinds) throw new Error('footprints: vector tiles need the layers to draw (`kinds`)');
 		if (o.format === 'mvt' && !o.groundSettled)
 			throw new Error('footprints: vector tiles need to know when the terrain has settled (`groundSettled`)');
+		if (o.format === 'mvt' && !o.decode) throw new Error('footprints: vector tiles need a reader (`decode`)');
 		this.kinds = o.kinds ? { ...o.kinds } : null;
 		this.group = new THREE.Group();
 		this.group.name = 'footprints';
@@ -319,6 +349,7 @@ export class FootprintTiles {
 			t.noGround = false;
 			t.group?.removeFromParent(); disposeGroup(t.group);
 			t.group = buildMapTile(this.THREE, this.o.frame, g.tile);
+			lookOfTile(t.group, this.solid);
 			t.groundZ = g.groundZ;
 			t.labels = [];
 			t.state = 'ready';
@@ -376,8 +407,9 @@ export class FootprintTiles {
 				run: async (signal: AbortSignal, requestId: string) => {
 					const r = await responseOrThrow(url, signal, { headers: requestHeaders(url, undefined, requestId) });
 					if (this.o.format === 'mvt') {
-						// stood on the ground by the next update, once the terrain answers under it (ground())
-						const flat = mvtOsm(decodeMvt(new Uint8Array(await r.arrayBuffer())), z, x, y);
+						// read off the renderer's thread (o.decode); stood on the ground by the next update, once the
+						// terrain answers under it (ground())
+						const flat = await this.o.decode!(await r.arrayBuffer(), z, x, y);
 						signal.throwIfAborted();
 						if (this.disposed) return;
 						t.flat = flat;
@@ -389,6 +421,7 @@ export class FootprintTiles {
 					if (this.disposed) return;
 					t.data = d;
 					t.group = buildMapTile(this.THREE, this.o.frame, d, this.replaced);
+					lookOfTile(t.group, this.solid);
 					t.labels = (d.labels ?? []).filter((l) => l.at[2] != null).map((l) => ({
 						id: `${key}|${l.kind}|${l.name}`, name: l.name, kind: l.kind, len: l.len_m,
 						p: this.o.frame.fromGeodetic(l.at[0], l.at[1], (l.at[2] as number) + LABEL_LIFT_M)

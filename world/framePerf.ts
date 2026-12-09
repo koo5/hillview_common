@@ -32,6 +32,8 @@ export type BurstPerf = {
 export type ScenePerf = BurstPerf & {
 	/** the layers chosen (sceneLayers.layersSaid) */
 	layers: string;
+	/** what a frame may cost, as chosen (sceneQuality.qualitySaid) */
+	quality: string;
 	dpr: number;
 	/** the drawing buffer, pixels */
 	width: number;
