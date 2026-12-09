@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { Frame } from './geodesy';
 import { FootprintTiles, buildMapTile, groundedTile, type GroundAt, type OsmKinds } from './footprintTiles';
 import { WorldRequests } from './worldRequests';
-import type { OsmTile } from './mvt';
+import { decodeOsmTile, type OsmDecode, type OsmTile } from './mvt';
 
 // one small building with a courtyard near Brandýs' square, and a road past it, as a vector tile reads (mvt.test.ts
 // reads tile bytes)
@@ -17,17 +17,18 @@ const flat: OsmTile = {
 	water: []
 };
 const ground: GroundAt = () => ({ h: 230, z: 15 });
+const decode: OsmDecode = async (bytes, z, x, y) => decodeOsmTile(bytes, z, x, y);
 const ALL: OsmKinds = { buildings: true, roads: true, walls: true, water: true };
 
 type Inner = { wanted: string[]; tiles: Map<string, { key: string; state: string; used: number; flat?: OsmTile;
-	group?: THREE.Group }>; ground(): void };
+	group?: THREE.Group; groundZ?: number }>; ground(): void };
 
 /** footprints with `n` vector tiles read and wanted, none standing yet; `at` the ground they stand on, `settled` whether
  * the terrain has */
 function waiting(n: number, frame = new Frame(lat, lon, 230), onChange = () => {}, at: GroundAt = ground,
 	settled = () => true) {
 	const fp = new FootprintTiles(THREE, { format: 'mvt', tileUrl: 'https://earth.example/osm/{z}/{x}/{y}.mvt', frame,
-		requests: new WorldRequests(), ground: at, groundSettled: settled, kinds: ALL, onChange });
+		requests: new WorldRequests(), ground: at, groundSettled: settled, kinds: ALL, onChange, decode });
 	const inner = fp as unknown as Inner;
 	inner.wanted = Array.from({ length: n }, (_, i) => `15/${17718 + i}/11086`);
 	for (const key of inner.wanted) inner.tiles.set(key, { key, state: 'loading', used: 0, flat });
@@ -37,11 +38,26 @@ function waiting(n: number, frame = new Frame(lat, lon, 230), onChange = () => {
 afterEach(() => vi.restoreAllMocks());
 
 describe('FootprintTiles over vector tiles', () => {
-	test('vector tiles carry no heights and name no layers: without a ground or the layers, it refuses to start', () => {
+	test('vector tiles carry no heights and name no layers: without a ground, the layers or a reader, it refuses to start', () => {
 		expect(() => new FootprintTiles(THREE, { format: 'mvt', tileUrl: 'x', frame: new Frame(lat, lon, 0), kinds: ALL })).toThrow('ground');
 		expect(() => new FootprintTiles(THREE, { format: 'mvt', tileUrl: 'x', frame: new Frame(lat, lon, 0), ground })).toThrow('kinds');
 		expect(() => new FootprintTiles(THREE, { format: 'mvt', tileUrl: 'x', frame: new Frame(lat, lon, 0), ground, kinds: ALL }))
 			.toThrow('groundSettled');
+		expect(() => new FootprintTiles(THREE, { format: 'mvt', tileUrl: 'x', frame: new Frame(lat, lon, 0), ground, kinds: ALL,
+			groundSettled: () => true })).toThrow('decode');
+	});
+
+	test('the walls drawn see-through or solid, as chosen, on the tiles standing and those built after', () => {
+		const { fp, inner } = waiting(2);
+		const walls = () => [...inner.tiles.values()].map((t) =>
+			(t.group?.getObjectByName('building walls') as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>).material);
+		inner.ground();
+		expect(walls().map((m) => m.transparent)).toEqual([true, true]);
+		fp.setSolid(true);
+		expect(walls().map((m) => [m.transparent, m.depthWrite, m.opacity])).toEqual([[false, true, 1], [false, true, 1]]);
+		for (const t of inner.tiles.values()) t.groundZ = undefined;
+		inner.ground();
+		expect(walls().map((m) => m.transparent)).toEqual([false, false]);
 	});
 
 	test('a tile with no ground under it holds settle only while the terrain is still loading (RECON-UI, ea22 note 3)', () => {

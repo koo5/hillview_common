@@ -1,10 +1,12 @@
 /**
- * How the scene keeps up while it moves. A burst is a run of frames whose camera moved, ended by IDLE_MS without one;
- * each burst of at least MIN_FRAMES is summarized once, for a host's readout or telemetry. The gap between moving
- * frames is what a viewer feels, and the GPU's time shows there too; the CPU time is the scene's own render() call.
+ * How the scene keeps up while it moves. A burst is a run of frames whose camera moved, ended when the view rests (the
+ * scene's call: IDLE_MS without a moving frame and none waiting, so a slow frame does not end it); each burst of at
+ * least MIN_FRAMES is summarized once, for a host's readout or telemetry. The gap between moving frames is what a
+ * viewer feels, and the GPU's time shows there too; the CPU time is the scene's own render() call.
  */
 export const IDLE_MS = 300;
-export const MIN_FRAMES = 10;
+/** a slow box draws a few frames a second: three already say how slow */
+export const MIN_FRAMES = 3;
 
 /** renderer.info of one frame, every pass of it counted */
 export type FrameCost = { calls: number; triangles: number; points: number };
@@ -32,6 +34,8 @@ export type BurstPerf = {
 export type ScenePerf = BurstPerf & {
 	/** the layers chosen (sceneLayers.layersSaid) */
 	layers: string;
+	/** what a frame may cost, as chosen (sceneQuality.qualitySaid) */
+	quality: string;
 	dpr: number;
 	/** the drawing buffer, pixels */
 	width: number;
@@ -55,15 +59,12 @@ export class BurstMeter {
 	private longSeen: boolean;
 
 	/** `longTasksReported`: whether long tasks are observed at all (Chromium) */
-	constructor(private onburst: (perf: BurstPerf) => void, longTasksReported: boolean, private idleMs = IDLE_MS,
-		private minFrames = MIN_FRAMES) {
+	constructor(private onburst: (perf: BurstPerf) => void, longTasksReported: boolean) {
 		this.longSeen = longTasksReported;
 	}
 
 	/** a frame whose camera moved, its render() from t0 to t1 (performance.now) */
 	frame(t0: number, t1: number, cost: FrameCost) {
-		const last = this.starts.at(-1);
-		if (last !== undefined && t0 - last > this.idleMs) this.end();
 		this.starts.push(t0);
 		this.cpu.push(t1 - t0);
 		this.cost = {
@@ -75,7 +76,7 @@ export class BurstMeter {
 	/** a long task the browser reported, counted if it began inside the burst under way */
 	longTask(start: number, duration: number) {
 		const first = this.starts[0];
-		if (first === undefined || start < first - this.idleMs) return;
+		if (first === undefined || start < first - IDLE_MS) return;
 		this.long.n++;
 		this.long.ms += duration;
 	}
@@ -83,7 +84,7 @@ export class BurstMeter {
 	/** the burst ends (the view has rested IDLE_MS): its summary, if long enough to say anything */
 	end() {
 		const n = this.starts.length;
-		if (n >= this.minFrames) {
+		if (n >= MIN_FRAMES) {
 			const gaps = this.starts.slice(1).map((t, i) => t - this.starts[i]).sort((a, b) => a - b);
 			const cpu = [...this.cpu].sort((a, b) => a - b);
 			this.onburst({

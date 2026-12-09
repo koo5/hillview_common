@@ -8,6 +8,7 @@
 import type { TerrainModel } from './earth';
 import { DEFAULT_WORLD_POINT_MIB, WORLD_POINT_BUDGETS } from './worldPointBudget';
 import { initialPointSizing, readPointSizing, type PointSizing } from './pointSizing';
+import { initialQuality, readQuality, type SceneQuality } from './sceneQuality';
 
 export type SceneLayers = {
 	/** the terrain model: the ground everything stands on, drawn or not */
@@ -38,6 +39,8 @@ export type SceneLayers = {
 	names: boolean;
 	/** the height readout: the camera, the ground under it and where that came from, the last landing (2026-11-02) */
 	readout: boolean;
+	/** how much a frame may cost (sceneQuality.ts) */
+	quality: SceneQuality;
 };
 
 /** bare ground first (the operator, 2026-11-01): the atlas's points stand on it, and the surface model's roofs and
@@ -45,7 +48,7 @@ export type SceneLayers = {
 export function defaultLayers(channels: readonly string[]): SceneLayers {
 	return { terrain: 'bare', terrainShown: true, ortho: true, models: true, authoredModels: false, osmBuildings: true, osmRoads: true, osmWalls: true,
 		osmWater: true,
-		atlas: channels[0] ?? null, atlasMiB: DEFAULT_WORLD_POINT_MIB, atlasSizing: initialPointSizing(), cameras: false, names: true, readout: false };
+		atlas: channels[0] ?? null, atlasMiB: DEFAULT_WORLD_POINT_MIB, atlasSizing: initialPointSizing(), cameras: false, names: true, readout: false, quality: initialQuality() };
 }
 
 /** The atlas choice when the host offers other channels (the workbench's pins): "none" stays none, a channel still
@@ -89,7 +92,8 @@ export function readLayers(saved: string | null, channels: readonly string[]): S
 		atlasSizing: readPointSizing(v.atlasSizing),
 		cameras: typeof v.cameras === 'boolean' ? v.cameras : d.cameras,
 		names: typeof v.names === 'boolean' ? v.names : d.names,
-		readout: typeof v.readout === 'boolean' ? v.readout : d.readout
+		readout: typeof v.readout === 'boolean' ? v.readout : d.readout,
+		quality: readQuality(v.quality)
 	};
 }
 
