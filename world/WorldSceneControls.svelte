@@ -135,21 +135,26 @@
 						{/each}
 					</select>
 				</label>
-				<label title="half the terrain detail while the view moves, refined once it rests; its coarser tiles load as it moves, so it helps on long flights">
-					<input type="checkbox" bind:checked={layers.quality.terrainCoarserMoving} data-testid="{testid}-quality-terrain-moving" /> coarser terrain while moving
-				</label>
 				{#if names}
-					<label title="which names the hills hide is worked out once the view rests (cheaper), or on every frame">
-						<input type="checkbox" bind:checked={layers.quality.namesAtRest} data-testid="{testid}-quality-names-at-rest" /> place names checked once still
+					<label title="how often at most the names are checked against the hills that hide them: each check draws the frame once more; between checks they keep the last answer, and a view at rest is always checked">
+						names checked
+						<select bind:value={layers.quality.namesCheckMs} data-testid="{testid}-quality-names-check">
+							{#each QUALITY.namesCheckMs as ms (ms)}
+								<option value={ms}>{ms === 0 ? 'every frame' : ms < 1000 ? `every ${ms / 1000} s` : `every ${ms / 1000} s at most`}</option>
+							{/each}
+						</select>
 					</label>
 				{/if}
-				<label title="fewer, coarser terrain tiles: less to load and draw">
-					terrain detail
-					<select bind:value={layers.quality.terrainDetail} data-testid="{testid}-quality-terrain-detail">
-						{#each QUALITY.terrainDetail as d (d)}
-							<option value={d}>{d === 1 ? 'full' : `${Math.round(d * 100)} %`}</option>
+				<label title="how fast the terrain coarsens with distance; zooming in counts as coming nearer. The near ground keeps its detail">
+					terrain far detail
+					<select bind:value={layers.quality.terrainFalloff} data-testid="{testid}-quality-terrain-falloff">
+						{#each QUALITY.terrainFalloff as f (f)}
+							<option value={f}>{f === 0 ? 'as near' : f <= 0.5 ? 'gently less' : f <= 1 ? 'less' : 'much less'}</option>
 						{/each}
 					</select>
+				</label>
+				<label title="the terrain coarsens faster with distance while the view moves, refined once it rests; its coarser tiles load as it moves, so it helps on long flights">
+					<input type="checkbox" bind:checked={layers.quality.terrainCoarserMoving} data-testid="{testid}-quality-terrain-moving" /> coarser terrain while moving
 				</label>
 				{#if ortho}
 					<label title="the aerial photo as sharp as the screen needs, or a zoom or two coarser: less to load and hold">

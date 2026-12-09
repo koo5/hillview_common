@@ -57,6 +57,8 @@ export type TerrainOptions = {
 	orthoMaxZ?: number;
 	/** the photo's detail: 1 as big as the tile is on screen, 0.5 as if half as big (a zoom coarser) */
 	photoDetail?: number;
+	/** how steeply detail falls with apparent distance beyond FALLOFF_M (selectTiles); 0 none */
+	falloff?: number;
 	/** where the orthophoto has imagery, [w, s, e, n] degrees (earth's ortho release): a tile wholly outside asks for
 	 * none; unset, every tile asks */
 	orthoExtent?: [number, number, number, number];
@@ -270,6 +272,9 @@ export function pxPerRad(v: View): number {
 	return v.heightPx / (2 * Math.tan((v.fovY * Math.PI) / 360));
 }
 
+/** within this apparent distance the terrain keeps its full detail whatever the falloff (selectTiles) */
+export const FALLOFF_M = 1000;
+
 /** how many times a view magnifies against the reference: 1 at 55 degrees, ~110 at 0.5 */
 export function zoomOf(v: View): number {
 	return Math.tan((REF_VIEW.fovY * Math.PI) / 360) / Math.tan((v.fovY * Math.PI) / 360);
@@ -412,7 +417,7 @@ export function inFrustum(pts: Vec3[], cam: Vec3, view: View): boolean {
 export function selectTiles(
 	frame: Frame,
 	cam: Vec3,
-	o: { minZ: number; maxZ: number; pixelError: number; maxTiles: number; radiusM: number },
+	o: { minZ: number; maxZ: number; pixelError: number; maxTiles: number; radiusM: number; falloff?: number },
 	view?: View,
 	/** the ground's ellipsoidal height range over a tile, from what is loaded; null = unknown */
 	heightRange?: (z: number, x: number, y: number) => [number, number] | null,
@@ -427,6 +432,11 @@ export function selectTiles(
 	const [x0, y0] = tileOf(clat + dLat, clon - dLon, o.minZ);
 	const [x1, y1] = tileOf(clat - dLat, clon + dLon, o.minZ);
 	const kIn = pxPerRad(view ?? REF_VIEW), kOut = view ? pxPerRad(REF_VIEW) / 2 : kIn;
+	// DETAIL FALLING WITH DISTANCE (ea31, the operator 12-09): a tile's error counts less the farther it looks, beyond
+	// FALLOFF_M, so far tiles stop splitting sooner and the near ground keeps its detail. "Looks": the distance divided
+	// by the view's magnification, so a zoomed view of a far ridge gets that ridge's detail back. 0 is no falloff
+	const falloff = o.falloff ?? 0, zoom = view ? zoomOf(view) : 1;
+	const weight = (d: number) => falloff ? (FALLOFF_M / Math.max(FALLOFF_M, d / zoom)) ** falloff : 1;
 	type Leaf = { z: number; x: number; y: number; size: number; d: number; px: number };
 	const measure = (z: number, x: number, y: number): Leaf => {
 		const b = tileLonLat(z, x, y);
@@ -448,8 +458,8 @@ export function selectTiles(
 			if (g === 1) for (const h of [h0, h1]) box.push(frame.fromGeodetic((b.n + b.s) / 2, (b.w + b.e) / 2, h));
 			if (!inFrustum(box, cam, view)) k = kOut;
 		}
-		// one cell of the tile, as seen from the camera, in pixels
-		return { z, x, y, size, d, px: ((size / (N_DEFAULT - 1)) / Math.max(d, 1)) * k };
+		// one cell of the tile, as seen from the camera, in pixels, weighed by the falloff
+		return { z, x, y, size, d, px: ((size / (N_DEFAULT - 1)) / Math.max(d, 1)) * k * weight(d) };
 	};
 	let leaves: Leaf[] = [];
 	for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) {
@@ -825,8 +835,8 @@ export class TerrainTiles {
 		// 220, doubled when zoomed in (budgetFor). Raising it to 400 was tried (2026-10-02) on a
 		// reading that turned out to be a stale names verdict; measured honestly it did not help
 		// (Melnik 81 % at 220, 76 % at 400).
-		this.o = { minZ: 0, maxZ: 18, pixelError: 3, maxTiles: 220, radiusM: Infinity, orthoMaxZ: 20, photoDetail: 1, ...opts };
-		this.full = { pixelError: this.o.pixelError, maxTiles: this.o.maxTiles };
+		this.o = { minZ: 0, maxZ: 18, pixelError: 3, maxTiles: 220, radiusM: Infinity, orthoMaxZ: 20, photoDetail: 1, falloff: 0,
+			...opts };
 		this.group = new THREE.Group();
 		this.group.name = 'terrain';
 		if (opts.globe !== false) {
@@ -948,18 +958,11 @@ export class TerrainTiles {
 		return photoDz(t.z, px * this.o.photoDetail, this.o.maxZ, this.o.orthoMaxZ);
 	}
 
-	/** the detail given at construction, which setDetail scales */
-	private full: { pixelError: number; maxTiles: number };
-
-	/** The ground's detail, a share of the full (1): the tile budget scaled by it and the pixel error by its inverse,
-	 * since the selection splits the tiles that look biggest until the budget is spent, and from a town the horizon spends
-	 * it before the error stops it (ea31: a pixel error of 6 alone drew the same 734k triangles as 3). The photo's detail
-	 * (photoDetail) too. Whether that changed, so the caller asks the tiles again; a photo already drawn finer stays */
-	setDetail(detail: number, photoDetail: number): boolean {
-		const maxTiles = Math.max(8, Math.round(this.full.maxTiles * detail)), pixelError = this.full.pixelError / detail;
-		if (this.o.maxTiles === maxTiles && this.o.pixelError === pixelError && this.o.photoDetail === photoDetail) return false;
-		this.o.maxTiles = maxTiles;
-		this.o.pixelError = pixelError;
+	/** How steeply the ground's detail falls with apparent distance (selectTiles' falloff; 0 none) and the photo's
+	 * detail (photoDetail). Whether that changed, so the caller asks the tiles again; a photo already drawn finer stays */
+	setDetail(falloff: number, photoDetail: number): boolean {
+		if (this.o.falloff === falloff && this.o.photoDetail === photoDetail) return false;
+		this.o.falloff = falloff;
 		this.o.photoDetail = photoDetail;
 		return true;
 	}

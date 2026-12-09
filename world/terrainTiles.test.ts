@@ -258,18 +258,25 @@ describe('terrain tiles', () => {
 		expect(tt.o.frame).toBe(b);
 	});
 
-	it('a lower detail selects fewer tiles: the budget, which the horizon spends before the error stops it (ea31)', () => {
+	it('a falloff coarsens the far ground and keeps the near; a zoomed view counts as near (ea31)', () => {
 		const frame = new Frame(50.187, 14.661, 230);
 		const tt = new TerrainTiles(THREE, { tileUrl: 'http://e/{z}/{x}/{y}', frame, requests: new WorldRequests(), globe: false });
-		const view: View = { dir: [1, 0, 0], fovY: 55, aspect: 1.6, heightPx: 900 };
-		const count = () => selectTiles(frame, [0, 0, 20], { ...tt.o }, view).length;
-		const full = count();
-		expect(tt.setDetail(1, 1)).toBe(false);
-		expect(tt.setDetail(0.5, 1)).toBe(true);
-		expect(tt.setDetail(0.5, 1)).toBe(false);
-		expect(count()).toBeLessThan(full * 0.6);
+		const wide: View = { dir: [1, 0, 0], fovY: 55, aspect: 1.6, heightPx: 900 };
+		const zoomed: View = { ...wide, fovY: 10 };
+		const tiles = (view: View) => selectTiles(frame, [0, 0, 20], { ...tt.o }, view);
+		const finest = (sel: [number, number, number][]) => sel.filter(([z]) => z === Math.max(...sel.map(([zz]) => zz))).length;
+		const none = tiles(wide), noneZoomed = tiles(zoomed);
+		expect(tt.setDetail(0, 1)).toBe(false);
 		expect(tt.setDetail(1, 1)).toBe(true);
-		expect(count()).toBe(full);
+		expect(tt.setDetail(1, 1)).toBe(false);
+		const steep = tiles(wide);
+		expect(steep.length).toBeLessThan(none.length * 0.85);
+		// the near ground: at least as many finest tiles as without the falloff
+		expect(finest(steep)).toBeGreaterThanOrEqual(finest(none));
+		// zoomed, the far ground looks near: the falloff takes little
+		expect(tiles(zoomed).length).toBeGreaterThan(noneZoomed.length * 0.95);
+		expect(tt.setDetail(0, 1)).toBe(true);
+		expect(tiles(wide)).toEqual(none);
 	});
 
 	it('fills a hole ring by ring from its edge, marks it, and leaves a hole too wide alone', () => {
