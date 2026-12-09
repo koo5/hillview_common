@@ -135,7 +135,7 @@
 						{/each}
 					</select>
 				</label>
-				<label title="twice as coarse while the view moves, refined once it rests">
+				<label title="half the terrain detail while the view moves, refined once it rests; its coarser tiles load as it moves, so it helps on long flights">
 					<input type="checkbox" bind:checked={layers.quality.terrainCoarserMoving} data-testid="{testid}-quality-terrain-moving" /> coarser terrain while moving
 				</label>
 				{#if names}
@@ -143,11 +143,11 @@
 						<input type="checkbox" bind:checked={layers.quality.namesAtRest} data-testid="{testid}-quality-names-at-rest" /> place names checked once still
 					</label>
 				{/if}
-				<label title="how far the terrain may be off on screen: more is coarser, with fewer tiles to load and draw">
+				<label title="fewer, coarser terrain tiles: less to load and draw">
 					terrain detail
-					<select bind:value={layers.quality.terrainErrorPx} data-testid="{testid}-quality-terrain-px">
-						{#each QUALITY.terrainErrorPx as px (px)}
-							<option value={px}>{px} px</option>
+					<select bind:value={layers.quality.terrainDetail} data-testid="{testid}-quality-terrain-detail">
+						{#each QUALITY.terrainDetail as d (d)}
+							<option value={d}>{d === 1 ? 'full' : `${Math.round(d * 100)} %`}</option>
 						{/each}
 					</select>
 				</label>
