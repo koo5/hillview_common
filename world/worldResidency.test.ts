@@ -65,6 +65,23 @@ test('planned is this view\'s resident blocks: a deep block kept from a view tur
 	expect(r.planned.map(n=>n.key)).toEqual(['deep','coarse']);     // wanted again, in the plan's order
 });
 
+test('the draw bound and the held bound are two: a retained block past the draw bound is held undrawn, and comes back unread (ea31)',async()=>{
+	// draws 2 points, holds 6 rows
+	const r=new WorldResidency(24*2,16*6),a=node('a',2),b=node('b',2);
+	r.reconcile([a],'dense');await r.accept(a,chunk([1,1]));
+	r.reconcile([b],'dense');expect(await r.accept(b,chunk([1,1]))).toBe(true);
+	// a stays in the page (the held bound has room) but the GPU draws b alone
+	expect(r.resident.map(n=>n.key)).toEqual(['b']);
+	expect(r.held.map(n=>n.key)).toEqual(['b','a']);
+	expect(r.summary).toMatchObject({points:4,drawn:2,geometryBytes:48,decodedBytes:64,retained:1});
+	// turned back: a is drawn again with nothing to read; b is now the one held undrawn
+	r.reconcile([a],'dense');
+	expect(r.nextBatch()).toEqual([]);
+	expect(r.resident.map(n=>n.key)).toEqual(['a']);
+	// a snapshot carries the undrawn block too: a view taking it over draws what its own bound lets it
+	expect(r.snapshot('k').blocks.map(b=>b.node.key)).toEqual(['a','b']);
+});
+
 test('a wanted block takes its room from the finest retained block first (ea14 C)',async()=>{
 	const r=new WorldResidency(24*4,16*4);
 	const coarse={...node('coarse',2),depth:1},fine={...node('fine',2),depth:5},next={...node('next',2),depth:3};

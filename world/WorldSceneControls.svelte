@@ -8,10 +8,10 @@
 	import { FLY_LAYOUTS, MIN_FLY_MPS, MAX_FLY_MPS } from './flight';
 	import { WORLD_POINT_BUDGETS } from './worldPointBudget';
 	import { POINT_SIZING } from './pointSizing';
-	import { QUALITY } from './sceneQuality';
+	import { QUALITY, SOFTWARE } from './sceneQuality';
 	import HeightStick from './HeightStick.svelte';
 
-	let { layers = $bindable(), onstick, onshare, flySpeed, onflyspeed, zoomKeys, ground, ortho, models, authoredModels, osm, names, atlas, testid }: {
+	let { layers = $bindable(), onstick, onshare, flySpeed, onflyspeed, zoomKeys, ground, ortho, models, authoredModels, osm, names, atlas, testid, software }: {
 		layers: SceneLayers;
 		flySpeed: number;
 		onflyspeed: (speed: number) => void;
@@ -34,9 +34,13 @@
 		/** the atlas versions offered, each with what its pointer says; empty without an atlas */
 		atlas: { channel: string; label: string }[];
 		testid: string;
+		/** this browser draws the frame in software (the scene's reading of its renderer); null where not known */
+		software: boolean | null;
 	} = $props();
 
 	let open = $state(false);
+	/** the draw budget capped here (sceneQuality.effectiveDrawMiB) */
+	const capped = $derived(software === true && layers.quality.deviceProfile === 'auto' && layers.atlasMiB > SOFTWARE.drawMiB);
 	let root = $state<HTMLDivElement>();
 	let sharing = $state(false);
 	let shareStatus = $state('');
@@ -127,6 +131,14 @@
 			<!-- what a frame may cost (sceneQuality): the moving choices apply until the view rests, then it is drawn in full -->
 			<fieldset data-testid="{testid}-quality">
 				<legend>Performance</legend>
+				<label title="auto: where this browser draws without a GPU, the scene caps its resolution while moving, the far terrain and the points drawn; as chosen: never">
+					for this device
+					<select bind:value={layers.quality.deviceProfile} data-testid="{testid}-quality-profile">
+						<option value="auto">auto</option>
+						<option value="chosen">as chosen</option>
+					</select>
+					{#if software}<span class="note" data-testid="{testid}-quality-software">this browser draws without a GPU</span>{/if}
+				</label>
 				<label title="drawn at this share of the resolution while the view moves, in full once it rests">
 					while moving
 					<select bind:value={layers.quality.movingScale} data-testid="{testid}-quality-moving-scale">
@@ -188,10 +200,20 @@
 						<label><input type="radio" bind:group={layers.atlas} value={a.channel} data-testid="{testid}-atlas-{a.channel}" /> {a.label}</label>
 					{/each}
 					{#if layers.atlas !== null}
-						<!-- the points held at once; a change opens the atlas again (WorldScene) -->
-						<label title="memory for points (geometry only; the browser and GPU take more)">
-							budget
+						<!-- two budgets, two costs (ea31): what the GPU draws, and what the page keeps of what was read; a change
+							 opens the atlas again (WorldScene) -->
+						<label title="the points the GPU draws each frame: what makes a frame slow on a weak GPU, or without one">
+							drawn
 							<select bind:value={layers.atlasMiB} data-testid="{testid}-atlas-budget">
+								{#each WORLD_POINT_BUDGETS as mib (mib)}
+									<option value={mib}>{mib} MiB</option>
+								{/each}
+							</select>
+							{#if capped}<span class="note" data-testid="{testid}-atlas-budget-capped">{SOFTWARE.drawMiB} MiB here (no GPU)</span>{/if}
+						</label>
+						<label title="the points the page keeps once read, drawn or not: turning back draws them again without reading them. Costs memory, not frame time">
+							kept
+							<select bind:value={layers.atlasHeldMiB} data-testid="{testid}-atlas-held-budget">
 								{#each WORLD_POINT_BUDGETS as mib (mib)}
 									<option value={mib}>{mib} MiB</option>
 								{/each}
@@ -258,6 +280,11 @@
 	}
 	.toggle path {
 		fill: #1d2b3a;
+	}
+	/* what the scene does here unlike the choice: a software-drawn browser's caps */
+	.note {
+		font-size: 0.85em;
+		opacity: 0.75;
 	}
 	.panel {
 		min-height: 0;

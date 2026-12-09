@@ -160,13 +160,14 @@ export class AtlasCloud {
 
 	constructor(private THREE: Three, private o: {
 		towns: AtlasCloudTown[]; scene: Frame; requests: WorldRequests;
-		budgetMiB?: number;
+		/** what the GPU draws (the plan and what is drawn of the rest), and what the page keeps of the points read: two
+		 * bounds, two costs (WorldResidency; ea31) */
+		drawMiB: number; heldMiB: number;
 		/** each point's size by its distance (pointSizing.ts); initialPointSizing() unless given */
 		sizing?: PointSizing; onChange?: () => void;
 	}) {
 		if (!o.towns.length) throw new Error('an atlas cloud draws at least one town');
-		const bytes = (o.budgetMiB ?? 64) * 1024 * 1024;
-		this.residency = new WorldResidency(bytes, bytes);
+		this.residency = new WorldResidency(o.drawMiB * 1024 * 1024, o.heldMiB * 1024 * 1024);
 		this.scope = o.requests.scope('atlas points');
 		// EACH BLOCK UPLOADED ONCE (ea14 A-1); the frame's upload cap is the towns' together
 		this.material = srgbPointsMaterial(THREE);

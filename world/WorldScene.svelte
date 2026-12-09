@@ -35,7 +35,7 @@
 	import { credits as earthCredits, layerUrls, loadEarth, type Credit, type Earth } from './earth';
 	import { SOURCE_NAMES, TerrainTiles, horizonM, zoomOf } from './terrainTiles';
 	import { DepthTarget, createWorldRenderer, rendererName, type DepthMode } from './renderer';
-	import { antialiased, namesCheckDue, qualitySaid, terrainFalloffOf } from './sceneQuality';
+	import { antialiased, effectiveDrawMiB, effectiveQuality, namesCheckDue, qualitySaid, terrainFalloffOf } from './sceneQuality';
 	import { LabelPool } from './labelPool';
 	import { WorldNames } from './worldNames';
 	import { ViewGate, cameraView } from './view';
@@ -253,7 +253,7 @@
 	/** the renderer's own pixel ratio, the full resolution; a moving frame draws at a fraction of it */
 	let basePixelRatio = 1;
 	/** the frame drawn in software (the browser's renderer name), null where not said; and the canvas's MSAA */
-	let software: boolean | null = null;
+	let software = $state<boolean | null>(null);
 	let antialias = true;
 	let destroyed = false;
 	const abort = new AbortController();
@@ -418,7 +418,7 @@
 	/** a frame's cost chosen anew (sceneQuality): the next frame draws by it (antialiasing is read at start only) */
 	$effect(() => {
 		const q = layers.quality;
-		void [q.movingScale, q.namesCheckMs, q.terrainFalloff, q.terrainCoarserMoving, q.photoDetail];
+		void [q.deviceProfile, q.movingScale, q.namesCheckMs, q.terrainFalloff, q.terrainCoarserMoving, q.photoDetail];
 		untrack(() => draw());
 	});
 
@@ -691,7 +691,8 @@
 		const pose = [...cam, ...camera.quaternion.toArray(), camera.fov].join();
 		const moved = drawnPose !== '' && pose !== drawnPose;
 		const moving = moved || restTimer !== 0;
-		const q = layers.quality;
+		// as chosen, capped on a box drawing in software unless the viewer chose otherwise (sceneQuality.SOFTWARE)
+		const q = effectiveQuality(layers.quality, software);
 		const ratio = moving ? basePixelRatio * q.movingScale : basePixelRatio;
 		if (renderer.getPixelRatio() !== ratio) renderer.setPixelRatio(ratio);
 		if (moved) movedAt = t0;
@@ -757,7 +758,7 @@
 		}
 		lastAsk = ask;
 		settle();
-		reportStats({ settled, atlas: atlasStats(layers.atlas, layers.atlasMiB, atlas, atlasVersions, atlasError) });
+		reportStats({ settled, atlas: atlasStats(layers.atlas, effectiveDrawMiB(layers.atlasMiB, layers.quality, software), atlas, atlasVersions, atlasError) });
 		if (moved) {
 			if (!restTimer) onmoving?.(true);
 			const r = renderer.info.render;
@@ -787,7 +788,7 @@
 		const observed = typeof PerformanceObserver !== 'undefined' &&
 			(PerformanceObserver.supportedEntryTypes ?? []).includes('longtask');
 		meter = new BurstMeter((burst) => {
-			perf = { ...burst, layers: layersSaid(layers), quality: qualitySaid(layers.quality, antialias),
+			perf = { ...burst, layers: layersSaid(layers), quality: qualitySaid(effectiveQuality(layers.quality, software), antialias),
 				dpr: basePixelRatio, width: Math.floor(host.clientWidth * basePixelRatio),
 				height: Math.floor(host.clientHeight * basePixelRatio), software };
 			onperf?.(perf);
@@ -1064,11 +1065,12 @@
 	// a new budget opens the atlas again too: the residency's budget is fixed when it is made (WorldResidency)
 	$effect(() => {
 		const ch = layers.atlas;
-		const mib = layers.atlasMiB;
-		if (sceneUp && atlasUrl) untrack(() => void switchAtlas(atlasUrl, ch, mib));
+		// the draw budget as it applies here (software: capped under auto); the held one as chosen
+		const drawMiB = effectiveDrawMiB(layers.atlasMiB, layers.quality, software), heldMiB = layers.atlasHeldMiB;
+		if (sceneUp && atlasUrl) untrack(() => void switchAtlas(atlasUrl, ch, drawMiB, heldMiB));
 	});
 
-	async function switchAtlas(url: string, ch: string | null, mib: number) {
+	async function switchAtlas(url: string, ch: string | null, drawMiB: number, heldMiB: number) {
 		const generation = ++atlasGeneration;
 		if (atlas) {
 			scene?.remove(atlas.object);
@@ -1094,7 +1096,7 @@
 			// its cameras below are placed in too
 			const frames = loaded.map((a) => new Frame(...a.version.origin));
 			const cloud = new AtlasCloud(three, { towns: loaded.map((a, i) => ({ label: a.entry.town.label, treeUrl: a.treeUrl,
-				frame: frames[i] })), scene: frame, requests, budgetMiB: mib,
+				frame: frames[i] })), scene: frame, requests, drawMiB, heldMiB,
 				sizing: untrack(() => ({ ...layers.atlasSizing })), onChange: () => draw() });
 			try {
 				await cloud.open();
@@ -1206,7 +1208,7 @@
 	</div>
 	{#if !loading && !error}
 		<WorldSceneControls bind:layers {onstick} {flySpeed} onflyspeed={setFlySpeed} onshare={onshare ? shareView : undefined} zoomKeys={ZOOM_PLUS_MINUS.label} ground={!!urls} ortho={!!urls?.orthoUrl} models={!!urls?.modelsUrl} osm={!!urls?.osmUrl} names={!!urls?.namesUrl}
-			atlas={atlasOptions} authoredModels={!!authoredModels} {testid} />
+			atlas={atlasOptions} authoredModels={!!authoredModels} {testid} {software} />
 	{/if}
 	{#if layers.readout && readout}
 		<div class="readout" role="status" data-testid="{testid}-readout" title="Heights over the ellipsoid, as earth serves them (sea level here is about 44 m)"

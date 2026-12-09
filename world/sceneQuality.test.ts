@@ -1,11 +1,26 @@
 import { describe, expect, it } from 'vitest';
-import { QUALITY, antialiased, initialQuality, namesCheckDue, qualitySaid, readQuality, terrainFalloffOf } from './sceneQuality';
+import { QUALITY, SOFTWARE, antialiased, effectiveDrawMiB, effectiveQuality, initialQuality, namesCheckDue, qualitySaid,
+	readQuality, terrainFalloffOf } from './sceneQuality';
 
 describe('scene quality', () => {
+	it('on a box drawing in software, auto caps what was chosen above the caps and keeps what was chosen below', () => {
+		const q = { ...initialQuality(), deviceProfile: 'auto' as const, movingScale: 1, terrainFalloff: 0 };
+		expect(effectiveQuality(q, false)).toBe(q);
+		expect(effectiveQuality(q, null)).toBe(q);
+		expect(effectiveQuality(q, true)).toMatchObject({ movingScale: SOFTWARE.movingScale, terrainFalloff: SOFTWARE.terrainFalloff });
+		const frugal = { ...q, movingScale: 0.35, terrainFalloff: 1.5 };
+		expect(effectiveQuality(frugal, true)).toMatchObject({ movingScale: 0.35, terrainFalloff: 1.5 });
+		expect(effectiveQuality({ ...q, deviceProfile: 'chosen' }, true)).toMatchObject({ movingScale: 1, terrainFalloff: 0 });
+		expect(effectiveDrawMiB(256, q, true)).toBe(SOFTWARE.drawMiB);
+		expect(effectiveDrawMiB(16, q, true)).toBe(16);
+		expect(effectiveDrawMiB(256, q, false)).toBe(256);
+		expect(effectiveDrawMiB(256, { ...q, deviceProfile: 'chosen' }, true)).toBe(256);
+	});
+
 	it('reads a kept choice field by field: one not offered is the default, the rest stay', () => {
 		const d = initialQuality();
 		const other = (list: readonly number[], v: number) => list.find((x) => x !== v)!;
-		const chosen = { movingScale: other(QUALITY.movingScale, d.movingScale), antialias: 'off',
+		const chosen = { deviceProfile: 'chosen', movingScale: other(QUALITY.movingScale, d.movingScale), antialias: 'off',
 			namesCheckMs: other(QUALITY.namesCheckMs, d.namesCheckMs), terrainFalloff: other(QUALITY.terrainFalloff, d.terrainFalloff),
 			terrainCoarserMoving: !d.terrainCoarserMoving, photoDetail: other(QUALITY.photoDetail, d.photoDetail),
 			solidBuildings: !d.solidBuildings };
@@ -44,8 +59,9 @@ describe('scene quality', () => {
 	});
 
 	it('says the choices as drawn', () => {
-		const q = { movingScale: 0.5, antialias: 'auto' as const, namesCheckMs: 200, terrainFalloff: 1.5,
-			terrainCoarserMoving: true, photoDetail: 0.5, solidBuildings: true };
-		expect(qualitySaid(q, false)).toBe('move0.5+no-aa+names200ms+falloff1.5-coarser-moving+photo0.5+solid-buildings');
+		const q = { deviceProfile: 'auto' as const, movingScale: 0.5, antialias: 'auto' as const, namesCheckMs: 200,
+			terrainFalloff: 1.5, terrainCoarserMoving: true, photoDetail: 0.5, solidBuildings: true };
+		expect(qualitySaid(q, false))
+			.toBe('profile-auto+move0.5+no-aa+names200ms+falloff1.5-coarser-moving+photo0.5+solid-buildings');
 	});
 });
