@@ -92,3 +92,13 @@ export function readLayers(saved: string | null, channels: readonly string[]): S
 		readout: typeof v.readout === 'boolean' ? v.readout : d.readout
 	};
 }
+
+/** the layers chosen to be drawn, short (a perf report's: a frame's cost depends on them) */
+export function layersSaid(l: SceneLayers): string {
+	const on: [boolean, string][] = [
+		[l.terrainShown, l.terrain], [l.terrainShown && l.ortho, 'ortho'], [l.models, 'models'],
+		[l.authoredModels, 'authored'], [l.osmBuildings, 'buildings'], [l.osmRoads, 'roads'], [l.osmWalls, 'walls'],
+		[l.osmWater, 'water'], [l.atlas !== null, `atlas${l.atlasMiB}`], [l.cameras, 'cameras'], [l.names, 'names']
+	];
+	return on.filter(([drawn]) => drawn).map(([, said]) => said).join('+') || 'none';
+}

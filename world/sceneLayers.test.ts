@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { defaultLayers, followChannels, groundSources, readLayers } from './sceneLayers';
+import { defaultLayers, followChannels, groundSources, layersSaid, readLayers } from './sceneLayers';
 import { POINT_SIZING, initialPointSizing } from './pointSizing';
 import { DEFAULT_WORLD_POINT_MIB, WORLD_POINT_BUDGETS } from './worldPointBudget';
 
@@ -65,5 +65,16 @@ describe('scene layers', () => {
 		expect(readLayers(JSON.stringify({ terrain: 'surface' }), ['prod'])).toEqual({ ...defaultLayers(['prod']), terrain: 'surface' });
 		for (const bad of [100, String(chosen), 2048, 0, null])
 			expect(readLayers(JSON.stringify({ atlasMiB: bad }), ['prod']).atlasMiB).toBe(DEFAULT_WORLD_POINT_MIB);
+	});
+
+	it('says the layers drawn, short: a hidden terrain draws no photo, and no atlas is no budget', () => {
+		const all = { ...defaultLayers(['prod']), terrain: 'surface' as const, terrainShown: true, ortho: true, models: true,
+			authoredModels: true, osmBuildings: true, osmRoads: true, osmWalls: true, osmWater: true, atlas: 'prod',
+			atlasMiB: 128, cameras: true, names: true };
+		expect(layersSaid(all)).toBe('surface+ortho+models+authored+buildings+roads+walls+water+atlas128+cameras+names');
+		const none = { ...all, terrainShown: false, models: false, authoredModels: false, osmBuildings: false,
+			osmRoads: false, osmWalls: false, osmWater: false, atlas: null, cameras: false, names: false };
+		expect(layersSaid(none)).toBe('none');
+		expect(layersSaid({ ...none, osmRoads: true, atlas: 'prod' })).toBe('roads+atlas128');
 	});
 });

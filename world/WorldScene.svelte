@@ -46,7 +46,8 @@
 	import type { AtlasCameras, AtlasCamerasTown } from './atlasCameras';
 	import { WorldRequests } from './worldRequests';
 	import { layerProgress, type LoadProgress } from './loadProgress';
-	import { followChannels, groundSources, readLayers, type SceneLayers } from './sceneLayers';
+	import { followChannels, groundSources, layersSaid, readLayers, type SceneLayers } from './sceneLayers';
+	import { BurstMeter, IDLE_MS, isSoftwareRenderer, perfLine, type ScenePerf } from './framePerf';
 	import { atlasStats, statsReporter, type SceneStats } from './sceneStats';
 	import WorldRequestPanel from './WorldRequestPanel.svelte';
 	import WorldSceneControls from './WorldSceneControls.svelte';
@@ -89,6 +90,8 @@
 		atlasChannels?: string[];
 		/** what is drawn and what it costs, each time it changes (SceneStats) */
 		onstats?: (stats: SceneStats) => void;
+		/** how the scene kept up while it moved: once per burst of moving frames, after the view rests (framePerf) */
+		onperf?: (perf: ScenePerf) => void;
 		/** the host's immutable authored model release */
 		authoredModels?: { manifestUrl: string } | null;
 		/** where this viewer's layer choices are kept */
@@ -98,7 +101,7 @@
 	let {
 		earthUrl, channel = 'prod', lat, lon, bearing, pitch = -5, eyeM = 2, initialAltitude, fovY = 55, landAtEye = false,
 		onview, onshare,
-		onlook, oneye, onmove, locationPrecisionM = 1, atlasUrl, atlasChannels = ['prod'], onstats, authoredModels,
+		onlook, oneye, onmove, locationPrecisionM = 1, atlasUrl, atlasChannels = ['prod'], onstats, onperf, authoredModels,
 		layersKey = 'world.scene.layers', testid = 'world-scene'
 	}: Props = $props();
 
@@ -228,6 +231,13 @@
 	let scratch: THREE_NS.Vector3 | null = null;
 	let raf = 0;
 	let retry: ReturnType<typeof setTimeout> | 0 = 0;
+	/** the moving frames' meter (framePerf); the last burst, for the readout */
+	let meter: BurstMeter | null = null;
+	let perf = $state.raw<ScenePerf | null>(null);
+	let perfIdle: ReturnType<typeof setTimeout> | 0 = 0;
+	let longTasks: PerformanceObserver | null = null;
+	/** the camera as last drawn: a frame that moves it is measured */
+	let drawnPose = '';
 	let destroyed = false;
 	const abort = new AbortController();
 
@@ -633,6 +643,8 @@
 	function render() {
 		raf = 0;
 		if (!renderer || !scene || !camera || !frame) return;
+		const t0 = performance.now();
+		renderer.info.reset();
 		if (!flying) stand();
 		const view = currentView();
 		if (view) onview?.(view);
@@ -696,6 +708,41 @@
 		lastAsk = ask;
 		settle();
 		reportStats({ settled, atlas: atlasStats(layers.atlas, layers.atlasMiB, atlas, atlasVersions, atlasError) });
+		const pose = [...cam, ...camera.quaternion.toArray(), camera.fov].join();
+		if (meter && pose !== drawnPose) {
+			const r = renderer.info.render;
+			meter.frame(t0, performance.now(), { calls: r.calls, triangles: r.triangles, points: r.points });
+			if (perfIdle) clearTimeout(perfIdle);
+			perfIdle = setTimeout(() => { perfIdle = 0; meter?.end(); }, IDLE_MS);
+		}
+		drawnPose = pose;
+	}
+
+	/** the frame is drawn on the CPU: the renderer's name says a software rasterizer (no name read: null) */
+	function softwareOf(r: THREE_NS.WebGLRenderer): boolean | null {
+		const gl = r.getContext();
+		const info = gl.getExtension('WEBGL_debug_renderer_info');
+		const name: unknown = gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
+		return typeof name === 'string' && name ? isSoftwareRenderer(name) : null;
+	}
+
+	function startMeter(r: THREE_NS.WebGLRenderer, THREE: typeof THREE_NS) {
+		// every pass of a frame counted (names draw it through a target, then copy it): reset at each render()
+		r.info.autoReset = false;
+		const software = softwareOf(r);
+		const observed = typeof PerformanceObserver !== 'undefined' &&
+			(PerformanceObserver.supportedEntryTypes ?? []).includes('longtask');
+		meter = new BurstMeter((burst) => {
+			const size = r.getDrawingBufferSize(new THREE.Vector2());
+			perf = { ...burst, layers: layersSaid(layers), dpr: r.getPixelRatio(), width: size.x, height: size.y, software };
+			onperf?.(perf);
+		}, observed);
+		if (observed) {
+			longTasks = new PerformanceObserver((list) => {
+				for (const e of list.getEntries()) meter?.longTask(e.startTime, e.duration);
+			});
+			longTasks.observe({ type: 'longtask' });
+		}
 	}
 
 	/** every layer loaded and quiet, and the names judged on a frame drawn since the last change (a verdict from
@@ -898,6 +945,7 @@
 			if (destroyed) return;
 			three = THREE;
 			({ renderer, depthMode } = createWorldRenderer(THREE, { reversed: true }));
+			startMeter(renderer, THREE);
 			scratch = new THREE.Vector3();
 			flight = new Flight(THREE, flyKeys, flySpeed);
 			renderer.domElement.dataset.testid = `${testid}-canvas`;
@@ -1028,6 +1076,8 @@
 		if (gestureFrame) cancelAnimationFrame(gestureFrame);
 		if (stickFrame) cancelAnimationFrame(stickFrame);
 		if (foldTimer) clearTimeout(foldTimer);
+		if (perfIdle) clearTimeout(perfIdle);
+		longTasks?.disconnect();
 		atlas?.dispose();
 		buildings?.dispose();
 		footprints?.dispose();
@@ -1059,6 +1109,7 @@
 	data-atlas={atlasState}
 	data-layers={JSON.stringify(layers)}
 	data-names={namesAttr}
+	data-perf={perf ? JSON.stringify(perf) : ''}
 	{onpointerdown}
 	{onpointermove}
 	{onpointerup}
@@ -1098,7 +1149,8 @@
 	{/if}
 	{#if layers.readout && readout}
 		<div class="readout" role="status" data-testid="{testid}-readout" title="Heights over the ellipsoid, as earth serves them (sea level here is about 44 m)"
-			onpointerdown={(e) => e.stopPropagation()}>{readout}{#if landed}<br />{landed}{/if}</div>
+			onpointerdown={(e) => e.stopPropagation()}>{readout}{#if landed}<br />{landed}{/if}{#if perf}<br /><span
+				data-testid="{testid}-perf">{perfLine(perf)} · {perf.width}×{perf.height} @{perf.dpr}{perf.software ? ' · software' : ''}</span>{/if}</div>
 	{/if}
 	{#if flying}
 		<div class="flight" role="status" data-testid="{testid}-flight" onpointerdown={(e) => e.stopPropagation()}>
