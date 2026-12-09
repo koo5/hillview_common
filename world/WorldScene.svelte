@@ -35,7 +35,7 @@
 	import { credits as earthCredits, layerUrls, loadEarth, type Credit, type Earth } from './earth';
 	import { SOURCE_NAMES, TerrainTiles, horizonM, zoomOf } from './terrainTiles';
 	import { DepthTarget, createWorldRenderer, rendererName, type DepthMode } from './renderer';
-	import { antialiased, qualitySaid, terrainDetailOf } from './sceneQuality';
+	import { antialiased, namesCheckDue, qualitySaid, terrainFalloffOf } from './sceneQuality';
 	import { LabelPool } from './labelPool';
 	import { WorldNames } from './worldNames';
 	import { ViewGate, cameraView } from './view';
@@ -244,6 +244,10 @@
 	let longTasks: PerformanceObserver | null = null;
 	/** the camera as last drawn: a frame that moves it is a moving frame */
 	let drawnPose = '';
+	/** the names' last check against the scene, the last moving frame (performance.now), and a check waiting for its
+	 * interval (sceneQuality.namesCheckDue) */
+	let namesCheckedAt = -Infinity, movedAt = -Infinity;
+	let namesTimer: ReturnType<typeof setTimeout> | 0 = 0;
 	/** OpenStreetMap's tiles read off the renderer's thread, for the scene's life */
 	let mvtWorker: MvtWorker | null = null;
 	/** the renderer's own pixel ratio, the full resolution; a moving frame draws at a fraction of it */
@@ -414,7 +418,7 @@
 	/** a frame's cost chosen anew (sceneQuality): the next frame draws by it (antialiasing is read at start only) */
 	$effect(() => {
 		const q = layers.quality;
-		void [q.movingScale, q.namesAtRest, q.terrainDetail, q.terrainCoarserMoving, q.photoDetail];
+		void [q.movingScale, q.namesCheckMs, q.terrainFalloff, q.terrainCoarserMoving, q.photoDetail];
 		untrack(() => draw());
 	});
 
@@ -690,7 +694,8 @@
 		const q = layers.quality;
 		const ratio = moving ? basePixelRatio * q.movingScale : basePixelRatio;
 		if (renderer.getPixelRatio() !== ratio) renderer.setPixelRatio(ratio);
-		const detailChanged = terrain?.setDetail(terrainDetailOf(q, moving), q.photoDetail) ?? false;
+		if (moved) movedAt = t0;
+		const detailChanged = terrain?.setDetail(terrainFalloffOf(q, moving), q.photoDetail) ?? false;
 		const v = cameraView(camera, scratch!, host.clientHeight || 800);
 		const ask = gate.state(cam, v, performance.now(), detailChanged);
 		if (ask === 'due') {
@@ -705,22 +710,26 @@
 		else if (ask === 'soon' && !retry) retry = setTimeout(() => { retry = 0; draw(); }, gate.interval);
 		// the atlas's waiting blocks join this frame, up to its upload cap (ea14 A-1); more ask for the next frame
 		atlas?.beforeRender();
-		if (labelPool && !(moving && q.namesAtRest)) {
+		if (labelPool && namesCheckDue(q, t0, namesCheckedAt, moving, movedAt)) {
 			// drawn where its depth can be read, so the names can be judged against it
 			const size = renderer.getDrawingBufferSize(new three!.Vector2());
 			depthTarget ??= new DepthTarget(three!, size.x, size.y, depthMode ?? 'standard', antialias);
 			depthTarget.setSize(size.x, size.y);
 			depthTarget.render(renderer, scene, camera);
 			drawNames(depthTarget.target.depthTexture);
+			namesCheckedAt = t0;
 		} else {
 			renderer.render(scene, camera);
-			// no names, no target: half-float with 4 samples is ~37 MB of a phone's GPU (RECON-UI). Names judged at rest
-			// keep it, and their last verdicts, while the view moves
+			// no names, no target: half-float with 4 samples is ~37 MB of a phone's GPU (RECON-UI). Between checks the
+			// names keep it, and their last verdicts
 			if (!labelPool) {
 				depthTarget?.dispose();
 				depthTarget = null;
 			}
 			if (labelPool || namesAttr || worldNames) drawNames(null);
+			// a check held back by the interval comes once it is up, even if nothing else draws a frame by then
+			if (labelPool && !namesTimer) namesTimer = setTimeout(() => { namesTimer = 0; draw(); },
+				Math.max(0, q.namesCheckMs - (t0 - namesCheckedAt)));
 		}
 		const st = terrain?.stats;
 		tiles = st ? `${st.ready}/${st.wanted}${st.failed ? ` failed ${st.failed}` : ''}` : '';
@@ -1127,6 +1136,7 @@
 		if (stickFrame) cancelAnimationFrame(stickFrame);
 		if (foldTimer) clearTimeout(foldTimer);
 		if (restTimer) clearTimeout(restTimer);
+		if (namesTimer) clearTimeout(namesTimer);
 		longTasks?.disconnect();
 		atlas?.dispose();
 		buildings?.dispose();
