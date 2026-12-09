@@ -33,19 +33,21 @@ export type ResidencySnapshot = Readonly<{
 }>;
 
 /** One viewer's full-depth nodes, charged after filtering by native source kind.
- * Two bounds: maxGeometryBytes, a POINT cap counted at 24 bytes a point (what a concatenated float32 XYZ + linear
- * float32 RGB geometry took), and maxDecodedBytes for what the residency itself holds: the decoded rows (16 bytes/row,
- * 18 with source ids), or a WorldPlacement's drawn form at its own bytesPerRow. A viewer that draws the held blocks
- * on their own arrays (blockCloud.ts) holds no such geometry: it states its own bytes a point and passes points * 24
- * here, so both bounds hold the same points (the workbench's world, ui13: 18 B in the page + 17 on the GPU). The GPU
- * bound is a residency policy, not a claim about free physical VRAM.
+ * Two bounds, two things (ea31): maxGeometryBytes is the DRAW bound, a POINT cap counted at 24 bytes a point (what a
+ * concatenated float32 XYZ + linear float32 RGB geometry took): the plan's held points, and what is drawn
+ * (`resident`). maxDecodedBytes is the HELD bound, for what the residency keeps in the page: the decoded rows (16
+ * bytes/row, 18 with source ids), or a WorldPlacement's drawn form at its own bytesPerRow. A viewer that draws the
+ * held blocks on their own arrays (blockCloud.ts) states its own bytes a point and passes points * 24 here (the
+ * workbench's world, ui13: 18 B in the page + 17 on the GPU). The GPU bound is a residency policy, not a claim about
+ * free physical VRAM.
  *
  * A VIEW CHANGE KEEPS WHAT IS LOADED (ea14 C, 2026-11-09). reconcile used to drop every block outside the new view's
  * plan at once, so turning the camera emptied the screen and turning back fetched it all again (the operator: "the
- * viewer drops points when i turn around"). A block the new plan does not want is now RETAINED: still resident,
- * still drawn (blocks/resident list it after the plan's), still charged to the budget. It leaves only when a wanted
- * block needs its room: the finest retained first, then the least recently wanted, then (as before) lower-ranked
- * wanted blocks. A sampled (blocked) block, a mode change and a hidden-source change still drop it.
+ * viewer drops points when i turn around"). A block the new plan does not want is now RETAINED: still held, drawn
+ * while the draw bound has room after the plan's (blocks/resident list it after them), charged to the held bound. It
+ * leaves only when a wanted block needs its held room: the finest retained first, then the least recently wanted,
+ * then (as before) lower-ranked wanted blocks. A sampled (blocked) block, a mode change and a hidden-source change
+ * still drop it.
  *
  * A SOURCE TAKEN OUT OF VIEW COMES BACK AS IT WAS (ea14 A-2b, RECON-UI: a viewer flipping between two runs).
  * snapshot() names what the residency holds, and adopt() hands it to an empty residency: the same blocks on the same
@@ -143,18 +145,18 @@ export class WorldResidency {
 		const bytesPerRow=placement?placement.bytesPerRow:16+(raw.views?2:0);
 		// A new view's near blocks must be able to displace lower-priority
 		// residency. Otherwise ranking requests cannot change a full far view.
-		const target=Math.min(count,Math.floor(this.maxGeometryBytes/24),Math.floor(this.maxDecodedBytes/bytesPerRow));
-		const roomy=()=>Math.floor(this.maxGeometryBytes/24)-this.points>=target&&
-			Math.floor((this.maxDecodedBytes-this.decodedBytes)/bytesPerRow)>=target;
-		// retained blocks (no longer in the plan) give up their room first, then lower-ranked wanted ones
-		for(const key of this.retainedOrder()){if(roomy())break;this.drop(key);}
+		const target=Math.min(count,this.drawCap,Math.floor(this.maxDecodedBytes/bytesPerRow));
+		const heldRoom=()=>Math.floor((this.maxDecodedBytes-this.decodedBytes)/bytesPerRow);
+		const drawRoom=()=>this.drawCap-this.plannedPoints;
+		// retained blocks (no longer in the plan) are not in the plan's draw share: they give up held room only, and
+		// first; then lower-ranked wanted ones give up both
+		for(const key of this.retainedOrder()){if(heldRoom()>=target)break;this.drop(key);}
 		const rank=this.eligible.findIndex(n=>n.key===node.key);
 		for(let i=this.eligible.length-1;i>rank;i--){
-			if(roomy())break;
+			if(heldRoom()>=target&&drawRoom()>=target)break;
 			this.drop(this.eligible[i].key);
 		}
-		const keepCount=Math.min(count,Math.floor(this.maxGeometryBytes/24)-this.points,
-			Math.floor((this.maxDecodedBytes-this.decodedBytes)/bytesPerRow));
+		const keepCount=Math.min(count,drawRoom(),heldRoom());
 		if(keepCount<count)this.blocked.add(node.key);
 		if(keepCount<=0&&count>0)return false;
 		let chunk=raw;
@@ -193,31 +195,55 @@ export class WorldResidency {
 		for(const node of this.eligible){const c=this.chunks.get(node.key);if(!c)break;points+=c.positions.length/3;}
 		return points;
 	}
+	/** The draw bound in points: what the plan may hold drawn, and what is drawn (maxGeometryBytes at 24 B a point). */
+	private get drawCap(){return Math.floor(this.maxGeometryBytes/24);}
+	/** The points the plan holds (its wanted blocks resident): charged to the draw bound. */
+	private get plannedPoints(){
+		let points=0;
+		for(const k of this.wanted){const c=this.chunks.get(k);if(c)points+=c.positions.length/3;}
+		return points;
+	}
 	/** The plan's resident nodes, in its order: what THIS view has loaded, without the blocks kept from earlier views.
 	 * A reader that speaks of this view (how deep its detail goes) reads these, not `resident` (RECON-UI's world line,
 	 * EARTH's review: after a close look and a turn away, a retained deep block is not this view's detail). */
 	get planned(){return this.eligible.filter(n=>this.chunks.has(n.key));}
-	/** Every resident node: the plan's, in its order, then the retained ones, the most recently wanted first. */
-	get resident(){
+	/** Every held node: the plan's, in its order, then the retained ones, the most recently wanted first. */
+	get held(){
 		const retained=[...this.chunks.keys()].filter(k=>!this.wanted.has(k))
 			.sort((a,b)=>(this.wantedAt.get(b)??0)-(this.wantedAt.get(a)??0)).map(k=>this.nodes.get(k)!);
 		return [...this.planned,...retained];
+	}
+	/**
+	 * THE DRAWN NODES (ea31, the operator 12-09: one budget for "two totally different things, gpu-side and js-side"):
+	 * the held ones in `held`'s order, while they fit the draw bound. The held bound (maxDecodedBytes) keeps more in the
+	 * page than the draw bound lets the GPU take: a retained block past it stays held, undrawn, and is drawn again (its
+	 * buffers uploaded from the page, nothing read or decoded) once the plan wants it back or the drawn set has room.
+	 */
+	get resident(){
+		const drawn:CopcNode[]=[];let points=0;
+		for(const n of this.held){
+			const m=this.chunks.get(n.key)!.positions.length/3;
+			if(points+m>this.drawCap)continue;
+			drawn.push(n);points+=m;
+		}
+		return drawn;
 	}
 	get blocks(){return this.resident.map(n=>this.chunks.get(n.key)!);}
 	get summary(){
 		const pending=this.eligible.filter(n=>!this.chunks.has(n.key)&&!this.blocked.has(n.key)).length;
 		const retained=[...this.chunks.keys()].filter(k=>!this.wanted.has(k)).length;
+		const drawn=this.blocks.reduce((s,c)=>s+c.positions.length/3,0);
 		// nodes: the plan's resident blocks, so "nodes of eligible" says how far this view is; retained: those kept from
-		// earlier views (drawn and charged too; points and the bytes count them)
-		return {points:this.points,decodedBytes:this.decodedBytes,geometryBytes:this.points*24,
+		// earlier views. points and decodedBytes: what is held; drawn and geometryBytes: what of it the GPU draws
+		return {points:this.points,drawn,decodedBytes:this.decodedBytes,geometryBytes:drawn*24,
 			nodes:this.chunks.size-retained,eligible:this.eligible.length,pending,limited:this.blocked.size,retained,
 			complete:pending===0&&this.blocked.size===0};
 	}
-	/** What this residency holds, as it holds it (ResidencySnapshot), in `resident`'s order. It keeps holding them:
+	/** What this residency holds, drawn or not, as it holds it (ResidencySnapshot), in `held`'s order. It keeps holding them:
 	 * clear() is the caller's, when the source leaves. */
 	snapshot(key:string):ResidencySnapshot{
 		if(!key)throw new Error('A residency snapshot needs the key of the tree and placement its blocks are of');
-		const blocks=this.resident.map(n=>Object.freeze({node:n,chunk:this.chunks.get(n.key)!,sampled:this.blocked.has(n.key),
+		const blocks=this.held.map(n=>Object.freeze({node:n,chunk:this.chunks.get(n.key)!,sampled:this.blocked.has(n.key),
 			age:this.generation-this.wantedAt.get(n.key)!}));
 		return Object.freeze({key,mode:this.mode,hidden:Object.freeze([...this.hidden].sort((a,b)=>a-b)),blocks:Object.freeze(blocks)});
 	}
@@ -249,7 +275,8 @@ export class WorldResidency {
 			if(sampled)this.blocked.add(node.key);
 			this.points+=chunk.positions.length/3;this.decodedBytes+=chunkBytes(chunk);
 		}
-		const fits=()=>this.points<=Math.floor(this.maxGeometryBytes/24)&&this.decodedBytes<=this.maxDecodedBytes;
+		// the held bound only: adopted blocks come in retained, and the draw bound is what `resident` draws of them
+		const fits=()=>this.decodedBytes<=this.maxDecodedBytes;
 		let dropped=0;
 		for(const k of this.retainedOrder()){if(fits())break;this.drop(k);dropped++;}
 		return dropped;

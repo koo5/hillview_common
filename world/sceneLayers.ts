@@ -27,9 +27,12 @@ export type SceneLayers = {
 	osmWater: boolean;
 	/** the atlas channel drawn, or null for none */
 	atlas: string | null;
-	/** the atlas's point budget, MiB, one of WORLD_POINT_BUDGETS (2026-11-05): a view preference, as the
-	 * budget's own module says — a phone wants less, a workstation can hold more */
+	/** the atlas's DRAW budget, MiB, one of WORLD_POINT_BUDGETS (2026-11-05): what the GPU draws each frame, a view
+	 * preference — a phone wants less, a workstation can hold more (sceneQuality caps it on a box drawing in software) */
 	atlasMiB: number;
+	/** the atlas's HELD budget, MiB, one of WORLD_POINT_BUDGETS (ea31): what the page keeps of the points read, drawn or
+	 * not, so a turn back draws them again without reading them again. Costs the page's memory, not the GPU */
+	atlasHeldMiB: number;
 	/** the atlas's points on screen by their distance: a near size by the eye, a far size from a distance on
 	 * (pointSizing.ts; the operator, 2026-11-21) */
 	atlasSizing: PointSizing;
@@ -48,7 +51,7 @@ export type SceneLayers = {
 export function defaultLayers(channels: readonly string[]): SceneLayers {
 	return { terrain: 'bare', terrainShown: true, ortho: true, models: true, authoredModels: false, osmBuildings: true, osmRoads: true, osmWalls: true,
 		osmWater: true,
-		atlas: channels[0] ?? null, atlasMiB: DEFAULT_WORLD_POINT_MIB, atlasSizing: initialPointSizing(), cameras: false, names: true, readout: false, quality: initialQuality() };
+		atlas: channels[0] ?? null, atlasMiB: DEFAULT_WORLD_POINT_MIB, atlasHeldMiB: DEFAULT_WORLD_POINT_MIB, atlasSizing: initialPointSizing(), cameras: false, names: true, readout: false, quality: initialQuality() };
 }
 
 /** The atlas choice when the host offers other channels (the workbench's pins): "none" stays none, a channel still
@@ -89,6 +92,7 @@ export function readLayers(saved: string | null, channels: readonly string[]): S
 		osmWater: typeof v.osmWater === 'boolean' ? v.osmWater : d.osmWater,
 		atlas: v.atlas === null || typeof v.atlas === 'string' ? followChannels(v.atlas, channels) : d.atlas,
 		atlasMiB: (WORLD_POINT_BUDGETS as readonly unknown[]).includes(v.atlasMiB) ? (v.atlasMiB as number) : d.atlasMiB,
+		atlasHeldMiB: (WORLD_POINT_BUDGETS as readonly unknown[]).includes(v.atlasHeldMiB) ? (v.atlasHeldMiB as number) : d.atlasHeldMiB,
 		atlasSizing: readPointSizing(v.atlasSizing),
 		cameras: typeof v.cameras === 'boolean' ? v.cameras : d.cameras,
 		names: typeof v.names === 'boolean' ? v.names : d.names,

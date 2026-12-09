@@ -157,7 +157,7 @@ describe('AtlasCloud: every town from one budget', () => {
 		const cloud = new AtlasCloud(THREE, { towns: [
 			{ label: 'Brandýs nad Labem', treeUrl: 'b', frame: BRANDYS_AT },
 			{ label: 'Sadská', treeUrl: 's', frame: SADSKA_AT }
-		], scene: BRANDYS_AT, requests: new WorldRequests(), budgetMiB: (1024 * 24) / (1024 * 1024) });
+		], scene: BRANDYS_AT, requests: new WorldRequests(), drawMiB: (1024 * 24) / (1024 * 1024), heldMiB: (1024 * 24) / (1024 * 1024) });
 		await cloud.open();
 		expect(cloud.openTowns).toEqual([0, 1]);
 		cloud.update(camera(), 600, false);
@@ -185,7 +185,7 @@ describe('AtlasCloud: every town from one budget', () => {
 		const cloud = new AtlasCloud(THREE, { towns: [
 			{ label: 'Brandýs nad Labem', treeUrl: 'b', frame: BRANDYS_AT },
 			{ label: 'Sadská', treeUrl: 's', frame: SADSKA_AT }
-		], scene: BRANDYS_AT, requests: new WorldRequests(), budgetMiB: 1, sizing: { nearPx: 2, farPx: 5, kneeM: 60 } });
+		], scene: BRANDYS_AT, requests: new WorldRequests(), drawMiB: 1, heldMiB: 1, sizing: { nearPx: 2, farPx: 5, kneeM: 60 } });
 		await cloud.open();
 		cloud.update(camera(), 600, false);
 		await settle(cloud);
@@ -219,7 +219,7 @@ describe('AtlasCloud: every town from one budget', () => {
 		const cloud = new AtlasCloud(THREE, { towns: [
 			{ label: 'Brandýs nad Labem', treeUrl: 'b', frame: BRANDYS_AT },
 			{ label: 'Sadská', treeUrl: 's', frame: SADSKA_AT }
-		], scene: BRANDYS_AT, requests: new WorldRequests(), budgetMiB: 1 });
+		], scene: BRANDYS_AT, requests: new WorldRequests(), drawMiB: 1, heldMiB: 1 });
 		await cloud.open();
 		expect(cloud.openTowns).toEqual([0]);
 		expect(cloud.error).toBe('Sadská: 406 for s');
@@ -232,7 +232,7 @@ describe('AtlasCloud: every town from one budget', () => {
 	it('refuses to open when no town opens', async () => {
 		vi.spyOn(CopcSource, 'open').mockImplementation(async (url: string) => { throw new Error(`404 for ${url}`); });
 		const cloud = new AtlasCloud(THREE, { towns: [{ label: 'Sadská', treeUrl: 's', frame: SADSKA_AT }],
-			scene: SADSKA_AT, requests: new WorldRequests() });
+			scene: SADSKA_AT, requests: new WorldRequests(), drawMiB: 1, heldMiB: 1 });
 		await expect(cloud.open()).rejects.toThrow('Sadská: 404 for s');
 		cloud.dispose();
 	});
