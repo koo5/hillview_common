@@ -94,6 +94,9 @@
 		onstats?: (stats: SceneStats) => void;
 		/** how the scene kept up while it moved: once per burst of moving frames, after the view rests (framePerf) */
 		onperf?: (perf: ScenePerf) => void;
+		/** the view started moving (true), or has rested IDLE_MS (false): a host can hold its own work on the
+		 * observer's place (a map's markers) until it rests */
+		onmoving?: (moving: boolean) => void;
 		/** the host's immutable authored model release */
 		authoredModels?: { manifestUrl: string } | null;
 		/** where this viewer's layer choices are kept */
@@ -103,7 +106,7 @@
 	let {
 		earthUrl, channel = 'prod', lat, lon, bearing, pitch = -5, eyeM = 2, initialAltitude, fovY = 55, landAtEye = false,
 		onview, onshare,
-		onlook, oneye, onmove, locationPrecisionM = 1, atlasUrl, atlasChannels = ['prod'], onstats, onperf, authoredModels,
+		onlook, oneye, onmove, locationPrecisionM = 1, atlasUrl, atlasChannels = ['prod'], onstats, onperf, onmoving, authoredModels,
 		layersKey = 'world.scene.layers', testid = 'world-scene'
 	}: Props = $props();
 
@@ -747,6 +750,7 @@
 		settle();
 		reportStats({ settled, atlas: atlasStats(layers.atlas, layers.atlasMiB, atlas, atlasVersions, atlasError) });
 		if (moved) {
+			if (!restTimer) onmoving?.(true);
 			const r = renderer.info.render;
 			meter?.frame(t0, performance.now(), { calls: r.calls, triangles: r.triangles, points: r.points });
 			if (restTimer) clearTimeout(restTimer);
@@ -757,8 +761,14 @@
 
 	/** the view has rested: its burst is reported, and the frame is drawn again in full */
 	function rest() {
+		// a frame still waiting to be drawn is the view still moving: a slow one (software GL) comes later than IDLE_MS
+		if (raf || flyFrame || stickFrame || gestureFrame) {
+			restTimer = setTimeout(rest, IDLE_MS);
+			return;
+		}
 		restTimer = 0;
 		meter?.end();
+		onmoving?.(false);
 		draw();
 	}
 

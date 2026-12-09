@@ -30,13 +30,15 @@ describe('BurstMeter', () => {
 		expect(said.length).toBe(1);
 	});
 
-	it('a rest longer than IDLE_MS starts a new burst; one too short to say anything is dropped', () => {
+	it('frames further apart than IDLE_MS stay one burst (the scene says when it rests); too few say nothing', () => {
 		const { m, said } = meter();
-		for (let i = 0; i < MIN_FRAMES - 1; i++) m.frame(i * 16, i * 16 + 2, cost);
-		const later = MIN_FRAMES * 16 + IDLE_MS + 1;
-		for (let i = 0; i < MIN_FRAMES; i++) m.frame(later + i * 16, later + i * 16 + 2, cost);
+		const slow = 2 * IDLE_MS;
+		for (let i = 0; i < MIN_FRAMES; i++) m.frame(i * slow, i * slow + 2, cost);
 		m.end();
-		expect(said.map((p) => p.frames)).toEqual([MIN_FRAMES]);
+		expect(said.map((p) => [p.frames, p.gapP50])).toEqual([[MIN_FRAMES, slow]]);
+		for (let i = 0; i < MIN_FRAMES - 1; i++) m.frame(i * 16, i * 16 + 2, cost);
+		m.end();
+		expect(said.length).toBe(1);
 	});
 
 	it('says nothing of long tasks where the browser does not report them', () => {
