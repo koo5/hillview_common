@@ -11,7 +11,7 @@
 	import { QUALITY, SOFTWARE } from './sceneQuality';
 	import HeightStick from './HeightStick.svelte';
 
-	let { layers = $bindable(), onstick, onshare, flySpeed, onflyspeed, zoomKeys, ground, ortho, models, authoredModels, osm, names, atlas, testid, software }: {
+	let { layers = $bindable(), onstick, onshare, flySpeed, onflyspeed, zoomKeys, ground, ortho, models, authoredModels, osm, names, atlas, testid, software, onbench }: {
 		layers: SceneLayers;
 		flySpeed: number;
 		onflyspeed: (speed: number) => void;
@@ -36,6 +36,8 @@
 		testid: string;
 		/** this browser draws the frame in software (the scene's reading of its renderer); null where not known */
 		software: boolean | null;
+		/** starts the perf test (sceneBench): the scene goes through its sets and moves, an overlay says where */
+		onbench?: () => void;
 	} = $props();
 
 	let open = $state(false);
@@ -142,6 +144,10 @@
 			<!-- what a frame may cost (sceneQuality): the moving choices apply until the view rests, then it is drawn in full -->
 			<fieldset data-testid="{testid}-quality">
 				<legend>Performance</legend>
+				{#if onbench}
+					<button type="button" class="bench-start" title="flies, turns and climbs from here under several of these choices in turn, measuring each; yours come back after it (a few minutes)"
+						onclick={() => { open = false; onbench(); }} data-testid="{testid}-bench-start">run perf test</button>
+				{/if}
 				<label title="auto: where this browser draws without a GPU, the scene caps its resolution while moving, the far terrain and the points drawn; as chosen: never">
 					for this device
 					<select bind:value={layers.quality.deviceProfile} data-testid="{testid}-quality-profile">

@@ -1,0 +1,43 @@
+import { describe, expect, it } from 'vitest';
+import { BENCH_MOVES, BENCH_SETS, benchSummary, benchTag } from './sceneBench';
+import { defaultLayers } from './sceneLayers';
+import { initialQuality } from './sceneQuality';
+import type { ScenePerf } from './framePerf';
+
+describe('the perf test', () => {
+	it('each set changes only a copy of the layers, and each says something apart from the viewer\'s own', () => {
+		const own = defaultLayers(['prod']);
+		const said = new Set<string>();
+		for (const s of BENCH_SETS) {
+			const copy = structuredClone(own);
+			s.apply(copy);
+			said.add(JSON.stringify(copy));
+		}
+		expect(own).toEqual(defaultLayers(['prod']));
+		// 'as chosen' and 'defaults' coincide for a viewer on the defaults; every other set differs
+		expect(said.size).toBe(BENCH_SETS.length - 1);
+	});
+
+	it('the sets measure the levers: before, half the tiles, half the resolution, no names, no OSM, fewer points', () => {
+		const apply = (name: string) => {
+			const l = defaultLayers(['prod']);
+			BENCH_SETS.find((s) => s.name === name)!.apply(l);
+			return l;
+		};
+		expect(apply('before ea31').quality).toMatchObject({ movingScale: 1, namesCheckMs: 0, terrainCoarserMoving: false });
+		expect(apply('defaults, half the tiles').quality.terrainTiles).toBe(0.5);
+		expect(apply('defaults, half resolution moving').quality.movingScale).toBe(0.5);
+		expect(apply('defaults, no names').names).toBe(false);
+		expect(apply('defaults, no OSM')).toMatchObject({ osmBuildings: false, osmRoads: false, osmWalls: false, osmWater: false });
+		expect(apply('defaults, points drawn 32 MiB').atlasMiB).toBe(32);
+		expect(apply('defaults').quality).toEqual(initialQuality());
+	});
+
+	it('tags a move and sums a run up, saying where no burst came', () => {
+		expect(benchTag('r1', 'defaults', 'fly')).toBe('r1|defaults|fly');
+		const perf = { frames: 40, gapP50: 16.6, gapP95: 33.3 } as ScenePerf;
+		const rows = benchSummary([{ set: 'defaults', move: 'turn', perf }, { set: 'defaults', move: 'fly', perf: null }]);
+		expect(rows).toEqual([{ set: 'defaults', cells: ['40 fr, 17/33 ms', '—', '—'] }]);
+		expect(rows[0].cells.length).toBe(BENCH_MOVES.length);
+	});
+});
