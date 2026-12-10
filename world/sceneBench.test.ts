@@ -34,10 +34,12 @@ describe('the perf test', () => {
 	});
 
 	it('tags a move and sums a run up, saying where no burst came', () => {
-		expect(benchTag('r1', 'defaults', 'fly')).toBe('r1|defaults|fly');
+		expect(benchTag('r1', 'defaults', 'fly', false)).toBe('r1|defaults|fly|settled');
+		expect(benchTag('r1', 'defaults', 'fly', true)).toBe('r1|defaults|fly|loading');
 		const perf = { frames: 40, gapP50: 16.6, gapP95: 33.3 } as ScenePerf;
-		const rows = benchSummary([{ set: 'defaults', move: 'turn', perf }, { set: 'defaults', move: 'fly', perf: null }]);
-		expect(rows).toEqual([{ set: 'defaults', cells: ['40 fr, 17/33 ms', '—', '—'] }]);
+		const rows = benchSummary([{ set: 'defaults', move: 'turn', loading: false, perf },
+			{ set: 'defaults', move: 'fly', loading: false, perf: null }, { set: 'defaults', move: 'rise', loading: true, perf }]);
+		expect(rows).toEqual([{ set: 'defaults', cells: ['40 fr, 17/33 ms', '—', '40 fr, 17/33 ms *'] }]);
 		expect(rows[0].cells.length).toBe(BENCH_MOVES.length);
 	});
 });

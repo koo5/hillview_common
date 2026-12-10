@@ -916,10 +916,11 @@
 				for (const move of BENCH_MOVES) {
 					if (benchCancel) break;
 					bench = { ...bench!, i: bench!.i + 1, step: `${set.name}: ${move.name}` };
-					benchNow = benchTag(run, set.name, move.name);
+					const loading = !settled;
+					benchNow = benchTag(run, set.name, move.name, loading);
 					const burst = nextBurst(move.ms + 8000);
 					await makeMove(move, start);
-					results.push({ set: set.name, move: move.name, perf: await burst });
+					results.push({ set: set.name, move: move.name, loading, perf: await burst });
 					benchNow = null;
 					await backToStart(start);
 				}
@@ -1382,7 +1383,7 @@
 				<div>Perf test {bench.i}/{bench.n}: {bench.step}</div>
 				<button type="button" onclick={() => (benchCancel = true)} data-testid="{testid}-bench-stop">stop</button>
 			{:else}
-				<div>Perf test {bench.step} (run {bench.run}): frames, gap median/p95</div>
+				<div>Perf test {bench.step} (run {bench.run}): frames, gap median/p95; * still loading</div>
 				<table>
 					<thead><tr><th></th>{#each BENCH_MOVES as m (m.name)}<th>{m.name}</th>{/each}</tr></thead>
 					<tbody>
