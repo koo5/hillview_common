@@ -50,7 +50,7 @@
 	import { layerProgress, type LoadProgress } from './loadProgress';
 	import { followChannels, groundSources, layersSaid, readLayers, type NamesReach, type SceneLayers } from './sceneLayers';
 	import { BurstMeter, IDLE_MS, isSoftwareRenderer, perfLine, type ScenePerf } from './framePerf';
-	import { BENCH_MOVES, BENCH_SETS, BENCH_SETTLE_MS, BENCH_TURN_DEG, BENCH_FOV_DEG, benchSummary, benchTag, type BenchMove,
+	import { BENCH_MOVES, BENCH_SETS, BENCH_SETTLE_MS, BENCH_TURN_DEG, BENCH_FOV_DEG, BENCH_EYE_M, BENCH_PITCH_DEG, benchSummary, benchTag, type BenchMove,
 		type BenchResult } from './sceneBench';
 	import { atlasStats, statsReporter, type SceneStats } from './sceneStats';
 	import WorldRequestPanel from './WorldRequestPanel.svelte';
@@ -900,18 +900,21 @@
 		if (benchRunning) return;
 		benchRunning = true;
 		benchCancel = false;
-		const own = JSON.parse(JSON.stringify(layers)) as SceneLayers;
-		const start = { lat, lon, bearing, pitch, eyeM };
-		// at the reference field of view, whatever the viewer had zoomed to; theirs comes back after
+		const ownLayers = JSON.parse(JSON.stringify(layers)) as SceneLayers;
+		// from the viewer's place and bearing, in the standard pose: standing, BENCH_EYE_M up, BENCH_PITCH_DEG down, at
+		// the reference field of view, whatever they had; their own view comes back after
+		const own = { bearing, pitch, eyeM };
+		const start = { lat, lon, bearing, pitch: BENCH_PITCH_DEG, eyeM: BENCH_EYE_M };
 		const ownZoom = zoom;
 		zoom = BENCH_FOV_DEG;
+		await backToStart(start);
 		const run = Date.now().toString(36);
 		const results: BenchResult[] = [];
 		bench = { run, step: 'starting', i: 0, n: BENCH_SETS.length * BENCH_MOVES.length, results, done: false };
 		try {
 			for (const set of BENCH_SETS) {
 				if (benchCancel) break;
-				const l = JSON.parse(JSON.stringify(own)) as SceneLayers;
+				const l = JSON.parse(JSON.stringify(ownLayers)) as SceneLayers;
 				set.apply(l);
 				layers = l;
 				bench = { ...bench!, step: `${set.name}: settling` };
@@ -930,10 +933,10 @@
 			}
 		} finally {
 			benchNow = null;
-			layers = own;
+			layers = ownLayers;
 			zoom = ownZoom;
 			benchRunning = false;
-			await backToStart(start);
+			await backToStart({ ...start, ...own });
 			bench = { ...bench!, results: [...results], done: true, step: benchCancel ? 'stopped' : 'done' };
 		}
 	}
