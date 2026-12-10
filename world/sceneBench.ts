@@ -7,6 +7,7 @@
  * moves and the summary; the scene drives them (WorldScene).
  */
 import { initialQuality } from './sceneQuality';
+import { REF_VIEW } from './terrainTiles';
 import type { SceneLayers } from './sceneLayers';
 import type { ScenePerf } from './framePerf';
 
@@ -38,6 +39,9 @@ export const BENCH_MOVES: BenchMove[] = [{ name: 'turn', ms: 2500 }, { name: 'fl
 export const BENCH_SETTLE_MS = 30_000;
 /** degrees a turn sweeps per frame of the drag it stands for */
 export const BENCH_TURN_DEG = 1.5;
+/** the field of view every run measures at, degrees: the reference view the terrain's selection is reckoned for
+ * (terrainTiles REF_VIEW), so a viewer zoomed in or out measures what another would (the operator 12-10) */
+export const BENCH_FOV_DEG = REF_VIEW.fovY;
 
 /** a move's report as the run collects it. `loading`: the scene had not settled when the move began (BENCH_SETTLE_MS
  * ran out): its frames carried the load too, so it is no measure of the set alone */

@@ -50,7 +50,7 @@
 	import { layerProgress, type LoadProgress } from './loadProgress';
 	import { followChannels, groundSources, layersSaid, readLayers, type NamesReach, type SceneLayers } from './sceneLayers';
 	import { BurstMeter, IDLE_MS, isSoftwareRenderer, perfLine, type ScenePerf } from './framePerf';
-	import { BENCH_MOVES, BENCH_SETS, BENCH_SETTLE_MS, BENCH_TURN_DEG, benchSummary, benchTag, type BenchMove,
+	import { BENCH_MOVES, BENCH_SETS, BENCH_SETTLE_MS, BENCH_TURN_DEG, BENCH_FOV_DEG, benchSummary, benchTag, type BenchMove,
 		type BenchResult } from './sceneBench';
 	import { atlasStats, statsReporter, type SceneStats } from './sceneStats';
 	import WorldRequestPanel from './WorldRequestPanel.svelte';
@@ -902,6 +902,9 @@
 		benchCancel = false;
 		const own = JSON.parse(JSON.stringify(layers)) as SceneLayers;
 		const start = { lat, lon, bearing, pitch, eyeM };
+		// at the reference field of view, whatever the viewer had zoomed to; theirs comes back after
+		const ownZoom = zoom;
+		zoom = BENCH_FOV_DEG;
 		const run = Date.now().toString(36);
 		const results: BenchResult[] = [];
 		bench = { run, step: 'starting', i: 0, n: BENCH_SETS.length * BENCH_MOVES.length, results, done: false };
@@ -928,6 +931,7 @@
 		} finally {
 			benchNow = null;
 			layers = own;
+			zoom = ownZoom;
 			benchRunning = false;
 			await backToStart(start);
 			bench = { ...bench!, results: [...results], done: true, step: benchCancel ? 'stopped' : 'done' };
