@@ -37,6 +37,8 @@ export type ScenePerf = BurstPerf & {
 	/** what a frame may cost, as chosen (sceneQuality.qualitySaid) */
 	quality: string;
 	dpr: number;
+	/** the browser window, CSS pixels: the page the scene is part of (WxH) */
+	viewport: string;
 	/** the drawing buffer, pixels */
 	width: number;
 	height: number;
