@@ -40,12 +40,13 @@ export const QUALITY = {
 	photoDetail: [1, 0.5, 0.25]
 } as const;
 
-/** Every tile and no falloff, as the scene drew before ea31: the measured lever is the tiles, and a viewer or the
- * software profile lowers them. Coarser-while-moving is off until measured with the tile share (its first form only
- * raised the pixel error, which the budget made a no-op) */
+/** Every tile and no falloff at rest, as the scene drew before ea31: the measured lever is the tiles, and a viewer or the
+ * software profile lowers them. Coarser-while-moving is on: measured (ea33, 12-10, SwiftShader at Brandýs) a flight's
+ * frames came 240 ms apart against 527 with every tile, a drag turn drew 90 frames against 3, and the view settled as
+ * soon (10.1 s against 9.1); at rest it is every tile again */
 export function initialQuality(): SceneQuality {
 	return { deviceProfile: 'auto', movingScale: 0.75, antialias: 'auto', namesCheckMs: 1000, terrainTiles: 1,
-		terrainFalloff: 0, terrainCoarserMoving: false, photoDetail: 1, solidBuildings: false };
+		terrainFalloff: 0, terrainCoarserMoving: true, photoDetail: 1, solidBuildings: false };
 }
 
 /**
