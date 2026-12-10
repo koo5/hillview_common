@@ -39,22 +39,25 @@ export const BENCH_SETTLE_MS = 30_000;
 /** degrees a turn sweeps per frame of the drag it stands for */
 export const BENCH_TURN_DEG = 1.5;
 
-/** a move's report as the run collects it */
-export type BenchResult = { set: string; move: string; perf: ScenePerf | null };
+/** a move's report as the run collects it. `loading`: the scene had not settled when the move began (BENCH_SETTLE_MS
+ * ran out): its frames carried the load too, so it is no measure of the set alone */
+export type BenchResult = { set: string; move: string; loading: boolean; perf: ScenePerf | null };
 
 /** the tag a report carries while a move runs (ScenePerf.bench): run, set, move */
-export function benchTag(run: string, set: string, move: string): string {
-	return `${run}|${set}|${move}`;
+export function benchTag(run: string, set: string, move: string, loading: boolean): string {
+	return `${run}|${set}|${move}|${loading ? 'loading' : 'settled'}`;
 }
 
-/** the overlay's summary: per set, each move's frames and its gaps (median / p95), or that no burst came */
+/** the overlay's summary: per set, each move's frames and its gaps (median / p95), marked * when the scene was still
+ * loading, or that no burst came */
 export function benchSummary(results: readonly BenchResult[]): { set: string; cells: string[] }[] {
 	const sets = [...new Set(results.map((r) => r.set))];
 	return sets.map((set) => ({
 		set,
 		cells: BENCH_MOVES.map((m) => {
-			const p = results.find((r) => r.set === set && r.move === m.name)?.perf;
-			return p ? `${p.frames} fr, ${Math.round(p.gapP50)}/${Math.round(p.gapP95)} ms` : '—';
+			const r = results.find((x) => x.set === set && x.move === m.name);
+			const p = r?.perf;
+			return p ? `${p.frames} fr, ${Math.round(p.gapP50)}/${Math.round(p.gapP95)} ms${r!.loading ? ' *' : ''}` : '—';
 		})
 	}));
 }
