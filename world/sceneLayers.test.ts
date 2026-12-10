@@ -9,7 +9,7 @@ describe('scene layers', () => {
 		expect(defaultLayers(['prod', 'beta'])).toEqual({ terrain: 'bare', terrainShown: true, ortho: true, models: true, authoredModels: false,
 			osmBuildings: true, osmRoads: true, osmWalls: true, osmWater: true,
 			atlas: 'prod', atlasMiB: DEFAULT_WORLD_POINT_MIB, atlasHeldMiB: DEFAULT_WORLD_POINT_MIB, atlasSizing: initialPointSizing(), cameras: false, names: true,
-			readout: false, quality: initialQuality() });
+			namesReach: 1, readout: false, quality: initialQuality() });
 		expect(defaultLayers([]).atlas).toBeNull();
 	});
 
@@ -17,7 +17,7 @@ describe('scene layers', () => {
 		const chosen = { terrain: 'surface', terrainShown: false, ortho: false, models: false, authoredModels: true, osmBuildings: true, osmRoads: false,
 			osmWalls: false, osmWater: true,
 			atlas: 'beta', atlasMiB: 256, atlasHeldMiB: 512, atlasSizing: { nearPx: 1, farPx: 6, kneeM: 250 }, cameras: true, names: false,
-			readout: true, quality: { ...initialQuality(), movingScale: 0.5, solidBuildings: true } };
+			namesReach: 'horizon', readout: true, quality: { ...initialQuality(), movingScale: 0.5, solidBuildings: true } };
 		expect(readLayers(JSON.stringify(chosen), ['prod', 'beta'])).toEqual(chosen);
 		expect(readLayers(JSON.stringify({ ...chosen, atlas: null }), ['prod']).atlas).toBeNull();
 	});
@@ -27,7 +27,7 @@ describe('scene layers', () => {
 		expect(r).toEqual({ terrain: 'bare', terrainShown: true, ortho: false, models: true, authoredModels: false, osmBuildings: true, osmRoads: true,
 			osmWalls: true, osmWater: true,
 			atlas: 'prod', atlasMiB: DEFAULT_WORLD_POINT_MIB, atlasHeldMiB: DEFAULT_WORLD_POINT_MIB, atlasSizing: initialPointSizing(), cameras: false, names: true,
-			readout: false, quality: initialQuality() });
+			namesReach: 1, readout: false, quality: initialQuality() });
 		// a sizing read field by field: a value off its range takes its own initial one
 		expect(readLayers(JSON.stringify({ atlasSizing: { nearPx: 99, farPx: 8, kneeM: '7' } }), ['prod']).atlasSizing)
 			.toEqual({ nearPx: POINT_SIZING.nearPx.initial, farPx: 8, kneeM: POINT_SIZING.kneeM.initial });

@@ -18,6 +18,11 @@ type PoolItem = {
 	p?: Vec3; liftVer: number;
 };
 
+/** the radius the pool asks for names round the camera, as the bench always has, metres */
+export const NAMES_POOL_M = 120_000;
+/** the widest radius earth answers (earth names.py MAX_RADIUS_M): a wider reach is asked of it, not of the pool */
+export const NAMES_RADIUS_LIMIT_M = 200_000;
+
 type PoolOptions = {
 	requests?: WorldRequests;
 	/** /terrain/labels, without its query */
@@ -51,10 +56,19 @@ export class LabelPool {
 	readonly o: Required<Omit<PoolOptions, 'onChange' | 'requests'>> & Pick<PoolOptions, 'onChange' | 'requests'>;
 
 	constructor(opts: PoolOptions) {
-		this.o = { radiusM: 120_000, recentreM: 20_000, chunks: 4, maxAltitudeM: 30_000, ...opts };
+		this.o = { radiusM: NAMES_POOL_M, recentreM: 20_000, chunks: 4, maxAltitudeM: 30_000, ...opts };
 		this.requests = opts.requests ?? new WorldRequests();
 		this.ownsRequests = !opts.requests;
 		this.requestScope = this.requests.scope('labels');
+	}
+
+	/** How far round the camera the pool asks for names, metres (the viewer's names reach). A wider one asks again
+	 * round the camera at once; a narrower one keeps what it holds until the next recentre prunes it */
+	setRadius(radiusM: number) {
+		if (radiusM === this.o.radiusM) return;
+		const wider = radiusM > this.o.radiusM;
+		this.o.radiusM = radiusM;
+		if (wider) this.centre = null;
 	}
 
 	get stats() {

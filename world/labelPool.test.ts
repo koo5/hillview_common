@@ -54,6 +54,31 @@ describe('the pool round the camera', () => {
 		pool.update(frame.fromGeodetic(50.05, 14, 300));
 		expect(asked.length).toBe(2);
 	});
+
+	it('a wider reach asks again round the camera at once, with the wider radius; a narrower one asks nothing (ea34)', async () => {
+		const frame = new Frame(50, 14, 300);
+		const asked: string[] = [];
+		globalThis.fetch = (async (u: string) => {
+			asked.push(u);
+			return new Response(JSON.stringify({ labels: [] }));
+		}) as typeof fetch;
+		const pool = new LabelPool({ url: '/api/terrain/labels', frame, chunks: 1 });
+		const radius = () => Number(new URL(asked.at(-1)!, 'http://x').searchParams.get('radius_m'));
+		const settle = () => new Promise((r) => setTimeout(r, 20));
+		pool.update([0, 0, 0]);
+		await settle();
+		const first = radius();
+		pool.setRadius(2 * first);
+		pool.update([0, 0, 0]);
+		await settle();
+		expect(radius()).toBe(2 * first);
+		const n = asked.length;
+		pool.setRadius(first);
+		pool.update([0, 0, 0]);
+		await settle();
+		expect(asked.length).toBe(n);
+		pool.dispose();
+	});
 });
 
 describe('a re-layout of the scene (ea15)', () => {
