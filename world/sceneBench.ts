@@ -42,6 +42,10 @@ export const BENCH_TURN_DEG = 1.5;
 /** the field of view every run measures at, degrees: the reference view the terrain's selection is reckoned for
  * (terrainTiles REF_VIEW), so a viewer zoomed in or out measures what another would (the operator 12-10) */
 export const BENCH_FOV_DEG = REF_VIEW.fovY;
+/** the pose every run starts each move from, besides the field of view: standing (not flying), this far over the
+ * ground, looking this far down; the place and the bearing are the viewer's, which choose what is measured */
+export const BENCH_EYE_M = 20;
+export const BENCH_PITCH_DEG = -5;
 
 /** a move's report as the run collects it. `loading`: the scene had not settled when the move began (BENCH_SETTLE_MS
  * ran out): its frames carried the load too, so it is no measure of the set alone */
