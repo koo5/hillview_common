@@ -11,8 +11,10 @@ import { REF_VIEW } from './terrainTiles';
 import type { SceneLayers } from './sceneLayers';
 import type { ScenePerf } from './framePerf';
 
-/** one set of choices the run measures, applied on top of the viewer's own (a copy of them) */
-export type BenchSet = { name: string; apply: (l: SceneLayers) => void };
+/** what a set asks of the page around the scene (the host's onbenchset): the map hidden, out of the loop */
+export type BenchHost = { mapHidden: boolean };
+/** one set of choices the run measures, applied on top of the viewer's own (a copy of them), and the page's part */
+export type BenchSet = { name: string; apply: (l: SceneLayers) => void; host?: BenchHost };
 
 /** before ea31's choices, as far as a running scene can be set back (antialiasing is read at start only) */
 const BEFORE = { movingScale: 1, namesCheckMs: 0, terrainTiles: 1, terrainFalloff: 0, terrainCoarserMoving: false,
@@ -29,7 +31,9 @@ export const BENCH_SETS: BenchSet[] = [
 		l.quality = initialQuality();
 		l.osmBuildings = l.osmRoads = l.osmWalls = l.osmWater = false;
 	} },
-	{ name: 'defaults, points drawn 32 MiB', apply: (l) => { l.quality = initialQuality(); l.atlasMiB = 32; } }
+	{ name: 'defaults, points drawn 32 MiB', apply: (l) => { l.quality = initialQuality(); l.atlasMiB = 32; } },
+	// the page's own work while the view moves: the same scene with the map left out of the loop
+	{ name: 'defaults, map hidden', apply: (l) => { l.quality = initialQuality(); }, host: { mapHidden: true } }
 ];
 
 /** the moves made from the same place in every set: what a viewer does, each long enough for a burst */
@@ -37,6 +41,8 @@ export type BenchMove = { name: 'turn' | 'fly' | 'rise'; ms: number };
 export const BENCH_MOVES: BenchMove[] = [{ name: 'turn', ms: 2500 }, { name: 'fly', ms: 3000 }, { name: 'rise', ms: 1500 }];
 /** how long a set may take to settle before its moves start anyway (a box drawing in software may never settle) */
 export const BENCH_SETTLE_MS = 30_000;
+/** and before each move, back where it started */
+export const BENCH_MOVE_SETTLE_MS = 15_000;
 /** degrees a turn sweeps per frame of the drag it stands for */
 export const BENCH_TURN_DEG = 1.5;
 /** the field of view every run measures at, degrees: the reference view the terrain's selection is reckoned for

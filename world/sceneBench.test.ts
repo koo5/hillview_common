@@ -12,7 +12,7 @@ describe('the perf test', () => {
 		for (const s of BENCH_SETS) {
 			const copy = structuredClone(own);
 			s.apply(copy);
-			said.add(JSON.stringify(copy));
+			said.add(JSON.stringify([copy, s.host ?? null]));
 		}
 		expect(own).toEqual(defaultLayers(['prod']));
 		// 'as chosen' and 'defaults' coincide for a viewer on the defaults; every other set differs
