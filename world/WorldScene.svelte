@@ -50,7 +50,7 @@
 	import { layerProgress, type LoadProgress } from './loadProgress';
 	import { followChannels, groundSources, layersSaid, readLayers, type NamesReach, type SceneLayers } from './sceneLayers';
 	import { BurstMeter, IDLE_MS, isSoftwareRenderer, perfLine, type ScenePerf } from './framePerf';
-	import { BENCH_MOVES, BENCH_SETS, BENCH_SETTLE_MS, BENCH_TURN_DEG, BENCH_FOV_DEG, BENCH_EYE_M, BENCH_PITCH_DEG, benchSummary, benchTag, type BenchMove,
+	import { BENCH_MOVES, BENCH_SETS, BENCH_SETTLE_MS, BENCH_MOVE_SETTLE_MS, BENCH_TURN_DEG, BENCH_FOV_DEG, BENCH_EYE_M, BENCH_PITCH_DEG, benchSummary, benchTag, type BenchHost, type BenchMove,
 		type BenchResult } from './sceneBench';
 	import { atlasStats, statsReporter, type SceneStats } from './sceneStats';
 	import WorldRequestPanel from './WorldRequestPanel.svelte';
@@ -99,6 +99,8 @@
 		/** a perf test starts: the host sets its own part of the page to the run's (photo sources off, its map
 		 * plain), and hands back what puts it back after the run */
 		onbenchstart?: () => (() => void) | void;
+		/** each set of a perf test: the page's part of it (BenchHost: the map hidden or not) */
+		onbenchset?: (host: BenchHost) => void;
 		/** the view started moving (true), or has rested IDLE_MS (false): a host can hold its own work on the
 		 * observer's place (a map's markers) until it rests */
 		onmoving?: (moving: boolean) => void;
@@ -111,7 +113,7 @@
 	let {
 		earthUrl, channel = 'prod', lat, lon, bearing, pitch = -5, eyeM = 2, initialAltitude, fovY = 55, landAtEye = false,
 		onview, onshare,
-		onlook, oneye, onmove, locationPrecisionM = 1, atlasUrl, atlasChannels = ['prod'], onstats, onperf, onmoving, onbenchstart, authoredModels,
+		onlook, oneye, onmove, locationPrecisionM = 1, atlasUrl, atlasChannels = ['prod'], onstats, onperf, onmoving, onbenchstart, onbenchset, authoredModels,
 		layersKey = 'world.scene.layers', testid = 'world-scene'
 	}: Props = $props();
 
@@ -865,8 +867,13 @@
 		});
 	}
 
+	/** settled as of now: the last verdict is set aside and a frame asked for, whose render judges again (settle), so a
+	 * change just made (a set's layers, a move back) is waited for, not the verdict from before it */
 	async function settledOrLate(ms: number) {
 		const t0 = performance.now();
+		settled = false;
+		draw();
+		await nextFrame();
 		while (!settled && performance.now() - t0 < ms && !benchCancel) await pause(250);
 	}
 
@@ -921,11 +928,13 @@
 				const l = JSON.parse(JSON.stringify(ownLayers)) as SceneLayers;
 				set.apply(l);
 				layers = l;
+				onbenchset?.(set.host ?? { mapHidden: false });
 				bench = { ...bench!, step: `${set.name}: settling` };
 				await settledOrLate(BENCH_SETTLE_MS);
 				for (const move of BENCH_MOVES) {
 					if (benchCancel) break;
 					bench = { ...bench!, i: bench!.i + 1, step: `${set.name}: ${move.name}` };
+					await settledOrLate(BENCH_MOVE_SETTLE_MS);
 					const loading = !settled;
 					benchNow = benchTag(run, set.name, move.name, loading);
 					const burst = nextBurst(move.ms + 8000);
