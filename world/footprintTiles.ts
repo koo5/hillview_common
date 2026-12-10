@@ -129,6 +129,27 @@ export function wallShades(ring: readonly (readonly number[])[], hole: boolean):
 	return lit;
 }
 
+/** a flat roof's light: lit from above, a shade under a wall facing the sun */
+const ROOF_LIGHT = 0.9;
+
+/**
+ * A building's roof as triangles of its outline's own points, courtyards left open (the operator 12-10: "yes add
+ * roofs"): the outline and its holes cut in their east-north plane (THREE.ShapeUtils, earcut), so a ring wound either
+ * way, or not quite flat, comes out whole. Each point is the ring's own [lat, lon, ...]; a ring's closing repeat is
+ * left out.
+ */
+export function roofTriangles(THREE: Three, ring: readonly (readonly number[])[],
+	holes: readonly (readonly (readonly number[])[])[]): (readonly number[])[][] {
+	const open = (r: readonly (readonly number[])[]) => (r.length > 1 && r[0][0] === r.at(-1)![0] && r[0][1] === r.at(-1)![1]
+		? r.slice(0, -1) : r.slice());
+	const outer = open(ring), inner = holes.map(open).filter((h) => h.length >= 3);
+	if (outer.length < 3) return [];
+	const k = Math.cos((outer[0][0] * Math.PI) / 180);
+	const flat = (r: readonly (readonly number[])[]) => r.map((v) => new THREE.Vector2(v[1] * k, v[0]));
+	const points = [...outer, ...inner.flat()];
+	return THREE.ShapeUtils.triangulateShape(flat(outer), inner.map(flat)).map((t) => t.map((i) => points[i]));
+}
+
 /** One tile's map as a group of merged line sets and one wall mesh (see-through until lookOfWalls says solid). */
 export function buildMapTile(THREE: Three, frame: Frame, t: MapTile, replaced = new Set<string>()): THREE_NS.Group {
 	const b = tileLonLat(t.z, t.x, t.y);
@@ -162,6 +183,11 @@ export function buildMapTile(THREE: Three, frame: Frame, t: MapTile, replaced = 
 				shade.push(foot, foot, foot, foot, foot, foot, up, up, up, foot, foot, foot, up, up, up, up, up, up);
 			}
 		});
+		// the roof: the outline filled at its height, courtyards left open, lit from above
+		for (const [a, b2, c] of roofTriangles(THREE, ring, bd.holes ?? [])) {
+			faces.push(...at(a[0], a[1], top), ...at(b2[0], b2[1], top), ...at(c[0], c[1], top));
+			for (let k = 0; k < 9; k++) shade.push(ROOF_LIGHT);
+		}
 	}
 	for (const [k, arr] of Object.entries(edges)) {
 		if (!arr.length) continue;

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import * as THREE from 'three';
 import { Frame } from './geodesy';
-import { FootprintTiles, buildMapTile, groundedTile, wallShades, type GroundAt, type OsmKinds } from './footprintTiles';
+import { FootprintTiles, buildMapTile, groundedTile, roofTriangles, wallShades, type GroundAt, type OsmKinds } from './footprintTiles';
 import { WorldRequests } from './worldRequests';
 import { decodeOsmTile, type OsmDecode, type OsmTile } from './mvt';
 
@@ -103,9 +103,11 @@ describe('FootprintTiles over vector tiles', () => {
 
 	test("a building's courtyard has its own walls, up to the building's roof", () => {
 		const g = groundedTile(15, 17718, 11086, flat, ground, { ...ALL, roads: false })!;
+		// the mesh holds the walls (two triangles each), then the roof's triangles
 		const walls = (t: typeof g.tile) => {
 			const mesh = buildMapTile(THREE, new Frame(lat, lon, 230), t).children.find((c) => c instanceof THREE.Mesh) as THREE.Mesh;
-			return mesh.geometry.getAttribute('position').count / 6;
+			const roof = t.buildings.reduce((n, b) => n + roofTriangles(THREE, b.ring, b.holes ?? []).length, 0);
+			return (mesh.geometry.getAttribute('position').count - roof * 3) / 6;
 		};
 		expect(walls(g.tile)).toBe(8);
 		expect(walls({ ...g.tile, buildings: g.tile.buildings.map((b) => ({ ...b, holes: [] })) })).toBe(4);
@@ -167,12 +169,43 @@ describe('the walls are shaded by the way they face', () => {
 	});
 
 	test('the tile\'s walls carry their shades as colours, darker at the foot', () => {
-		const g = buildMapTile(THREE, new Frame(lat, lon, 230), { z: 15, x: 0, y: 0, buildings: [
+		const g = buildMapTile(THREE, new Frame(lat, lon, 230), { z: 15, x: 17718, y: 11086, buildings: [
 			{ id: 9, height_m: 9, height_source: 'levels', ring: ccw.map(([a, b]) => [a, b, 230]) }] } as never);
 		const walls = g.getObjectByName('building walls') as THREE.Mesh;
 		const c = walls.geometry.getAttribute('color');
 		expect(c.count).toBe(walls.geometry.getAttribute('position').count);
 		// the first wall's first vertex is at its foot, its third at its top
 		expect(c.getX(0)).toBeLessThan(c.getX(2));
+	});
+});
+
+describe('roofs', () => {
+	const sw = [lat - d, lon], se = [lat - d, lon + d], ne = [lat, lon + d], nw = [lat, lon];
+	const area = (tris: (readonly number[])[][]) => tris.reduce((s, [a, b, c]) =>
+		s + Math.abs((b[1] - a[1]) * (c[0] - a[0]) - (c[1] - a[1]) * (b[0] - a[0])) / 2, 0);
+	test('an outline is filled whole, wound either way, its closing point left out', () => {
+		const ring = [sw, se, ne, nw, sw];
+		expect(roofTriangles(THREE, ring, []).length).toBe(2);
+		expect(area(roofTriangles(THREE, ring, []))).toBeCloseTo(d * d, 12);
+		expect(area(roofTriangles(THREE, [...ring].reverse(), []))).toBeCloseTo(d * d, 12);
+	});
+
+	test('a courtyard is left open', () => {
+		const ring = [sw, se, ne, nw, sw];
+		const hole = [[lat - 3 * q, lon + q], [lat - q, lon + q], [lat - q, lon + 3 * q], [lat - 3 * q, lon + 3 * q], [lat - 3 * q, lon + q]];
+		expect(area(roofTriangles(THREE, ring, [hole]))).toBeCloseTo(d * d - (2 * q) * (2 * q), 12);
+	});
+
+	test('the tile\'s roofs stand at the walls\' top, in the walls\' mesh, lit as a roof', () => {
+		const frame = new Frame(lat, lon, 230);
+		const g = buildMapTile(THREE, frame, { z: 15, x: 17718, y: 11086, buildings: [
+			{ id: 9, height_m: 9, height_source: 'levels', ring: [sw, se, ne, nw, sw].map(([a, b]) => [a, b, 230]) }] } as never);
+		const walls = g.getObjectByName('building walls') as THREE.Mesh;
+		const p = walls.geometry.getAttribute('position');
+		// four walls of two triangles, then the roof's two
+		expect(p.count).toBe(4 * 6 + 2 * 3);
+		g.updateMatrixWorld(true);
+		const roofCorner = new THREE.Vector3(p.getX(4 * 6), p.getY(4 * 6), p.getZ(4 * 6)).applyMatrix4(walls.matrixWorld);
+		expect(frame.toGeodetic(roofCorner.x, roofCorner.y, roofCorner.z)[2]).toBeCloseTo(239, 3);
 	});
 });
