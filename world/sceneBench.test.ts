@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { BENCH_MOVES, BENCH_SETS, benchSummary, benchTag } from './sceneBench';
+import { BENCH_FOV_DEG, BENCH_MOVES, BENCH_SETS, benchSummary, benchTag } from './sceneBench';
+import { REF_VIEW } from './terrainTiles';
 import { defaultLayers } from './sceneLayers';
 import { initialQuality } from './sceneQuality';
 import type { ScenePerf } from './framePerf';
@@ -31,6 +32,10 @@ describe('the perf test', () => {
 		expect(apply('defaults, no OSM')).toMatchObject({ osmBuildings: false, osmRoads: false, osmWalls: false, osmWater: false });
 		expect(apply('defaults, points drawn 32 MiB').atlasMiB).toBe(32);
 		expect(apply('defaults').quality).toEqual(initialQuality());
+	});
+
+	it('measures at the reference view the terrain is reckoned for, whatever the viewer zoomed to', () => {
+		expect(BENCH_FOV_DEG).toBe(REF_VIEW.fovY);
 	});
 
 	it('tags a move and sums a run up, saying where no burst came', () => {
