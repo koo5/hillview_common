@@ -16,10 +16,14 @@ export type SceneQuality = {
 	 * A check draws the frame where its depth can be read and probes it; frames between keep the last verdicts, and
 	 * the view at rest is always checked once */
 	namesCheckMs: number;
+	/** the terrain's tiles, a share of its tile budget (TerrainTiles.setDetail): what a frame's terrain costs. The
+	 * finest detail stays reachable; fewer tiles reach it */
+	terrainTiles: number;
 	/** how steeply the terrain's detail falls with distance (apparent: a zoomed view's far ridge counts as near); 0
-	 * none. The near ground keeps its detail */
+	 * none. It moves detail from far to near and costs the same: from a town with 2 m data the near tiles take what the
+	 * far ones leave (ea31, 12-09) */
 	terrainFalloff: number;
-	/** the terrain's falloff a step steeper while the view moves (its coarser tiles load as it moves) */
+	/** half the terrain tiles while the view moves; refined once it rests */
 	terrainCoarserMoving: boolean;
 	/** the aerial photo's detail: 1 as the screen needs it, 0.5 a zoom coarser, 0.25 two */
 	photoDetail: number;
@@ -31,34 +35,32 @@ export type SceneQuality = {
 export const QUALITY = {
 	movingScale: [1, 0.75, 0.5, 0.35],
 	namesCheckMs: [0, 200, 1000, 5000, 10000],
+	terrainTiles: [1, 0.75, 0.5, 0.35],
 	terrainFalloff: [0, 0.5, 1, 1.5],
 	photoDetail: [1, 0.5, 0.25]
 } as const;
 
-/** a step of the falloff, as coarser-while-moving takes it */
-const FALLOFF_STEP = 0.5;
-
-/** Coarser-while-moving is off by default: measured (ea31, 12-09), its coarser tiles were not loaded during a flight,
- * so the finer ones stayed drawn and the coarser only added loads. A falloff of 1: from a street at Brandýs it selects
- * 164 tiles instead of the budget's 219, with more of them near (0.5 only moves the budget nearer, 1.5 takes 131) */
+/** Every tile and no falloff, as the scene drew before ea31: the measured lever is the tiles, and a viewer or the
+ * software profile lowers them. Coarser-while-moving is off until measured with the tile share (its first form only
+ * raised the pixel error, which the budget made a no-op) */
 export function initialQuality(): SceneQuality {
-	return { deviceProfile: 'auto', movingScale: 0.75, antialias: 'auto', namesCheckMs: 1000, terrainFalloff: 1,
-		terrainCoarserMoving: false, photoDetail: 1, solidBuildings: false };
+	return { deviceProfile: 'auto', movingScale: 0.75, antialias: 'auto', namesCheckMs: 1000, terrainTiles: 1,
+		terrainFalloff: 0, terrainCoarserMoving: false, photoDetail: 1, solidBuildings: false };
 }
 
 /**
  * WHAT A BOX DRAWING IN SOFTWARE IS HELD TO under `auto` (ea31, measured 12-09 in SwiftShader at Brandýs): the atlas
  * at 256 MiB drew 4.6 M points with frames 3.7 s apart, at 32 MiB 0.79 s; half the resolution while moving cut a
- * frame by about a quarter against 0.75; the steepest terrain falloff takes 131 tiles where the budget took 219. Each is
- * a cap: a viewer who chose less keeps it.
+ * frame by about a quarter against 0.75; half the terrain tiles drew 396k triangles where all drew 726k, frames 243 ms
+ * apart against 507. Each is a cap: a viewer who chose less keeps it.
  */
-export const SOFTWARE = { drawMiB: 32, movingScale: 0.5, terrainFalloff: 1.5 } as const;
+export const SOFTWARE = { drawMiB: 32, movingScale: 0.5, terrainTiles: 0.5 } as const;
 
 /** the choices as they apply on this box: under `auto`, capped where the frame is drawn in software */
 export function effectiveQuality(q: SceneQuality, software: boolean | null): SceneQuality {
 	if (q.deviceProfile !== 'auto' || software !== true) return q;
 	return { ...q, movingScale: Math.min(q.movingScale, SOFTWARE.movingScale),
-		terrainFalloff: Math.max(q.terrainFalloff, SOFTWARE.terrainFalloff) };
+		terrainTiles: Math.min(q.terrainTiles, SOFTWARE.terrainTiles) };
 }
 
 /** the atlas's draw budget as it applies on this box (the held one is never capped: it costs the page, not the GPU) */
@@ -78,6 +80,7 @@ export function readQuality(saved: unknown): SceneQuality {
 		movingScale: among(QUALITY.movingScale, v.movingScale, d.movingScale),
 		antialias: v.antialias === 'on' || v.antialias === 'off' || v.antialias === 'auto' ? v.antialias : d.antialias,
 		namesCheckMs: among(QUALITY.namesCheckMs, v.namesCheckMs, d.namesCheckMs),
+		terrainTiles: among(QUALITY.terrainTiles, v.terrainTiles, d.terrainTiles),
 		terrainFalloff: among(QUALITY.terrainFalloff, v.terrainFalloff, d.terrainFalloff),
 		terrainCoarserMoving: bool(v.terrainCoarserMoving, d.terrainCoarserMoving),
 		photoDetail: among(QUALITY.photoDetail, v.photoDetail, d.photoDetail),
@@ -90,9 +93,10 @@ export function antialiased(choice: Antialias, software: boolean | null): boolea
 	return choice === 'auto' ? software !== true : choice === 'on';
 }
 
-/** the terrain's falloff while moving or at rest */
-export function terrainFalloffOf(q: SceneQuality, moving: boolean): number {
-	return moving && q.terrainCoarserMoving ? q.terrainFalloff + FALLOFF_STEP : q.terrainFalloff;
+/** the terrain's tile share while moving or at rest. Halving it while moving selects the coarser tiles a split was
+ * made from, which were loaded before it (a tile splits once its heights are known) */
+export function terrainTilesOf(q: SceneQuality, moving: boolean): number {
+	return moving && q.terrainCoarserMoving ? q.terrainTiles / 2 : q.terrainTiles;
 }
 
 /** whether this frame checks the names: every frame (0), once the interval since the last check is up, or the first
@@ -104,6 +108,7 @@ export function namesCheckDue(q: SceneQuality, now: number, checkedAt: number, m
 /** the choices as drawn, short (a perf report's) */
 export function qualitySaid(q: SceneQuality, antialias: boolean): string {
 	return [`profile-${q.deviceProfile}`, `move${q.movingScale}`, antialias ? 'aa' : 'no-aa', `names${q.namesCheckMs}ms`,
-		`falloff${q.terrainFalloff}${q.terrainCoarserMoving ? '-coarser-moving' : ''}`, `photo${q.photoDetail}`,
+		`tiles${q.terrainTiles}${q.terrainCoarserMoving ? '-coarser-moving' : ''}`, `falloff${q.terrainFalloff}`,
+		`photo${q.photoDetail}`,
 		q.solidBuildings ? 'solid-buildings' : 'clear-buildings'].join('+');
 }

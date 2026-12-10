@@ -35,7 +35,7 @@
 	import { credits as earthCredits, layerUrls, loadEarth, type Credit, type Earth } from './earth';
 	import { SOURCE_NAMES, TerrainTiles, horizonM, zoomOf } from './terrainTiles';
 	import { DepthTarget, createWorldRenderer, rendererName, type DepthMode } from './renderer';
-	import { antialiased, effectiveDrawMiB, effectiveQuality, namesCheckDue, qualitySaid, terrainFalloffOf } from './sceneQuality';
+	import { antialiased, effectiveDrawMiB, effectiveQuality, namesCheckDue, qualitySaid, terrainTilesOf } from './sceneQuality';
 	import { LabelPool } from './labelPool';
 	import { WorldNames } from './worldNames';
 	import { ViewGate, cameraView } from './view';
@@ -418,7 +418,7 @@
 	/** a frame's cost chosen anew (sceneQuality): the next frame draws by it (antialiasing is read at start only) */
 	$effect(() => {
 		const q = layers.quality;
-		void [q.deviceProfile, q.movingScale, q.namesCheckMs, q.terrainFalloff, q.terrainCoarserMoving, q.photoDetail];
+		void [q.deviceProfile, q.movingScale, q.namesCheckMs, q.terrainTiles, q.terrainFalloff, q.terrainCoarserMoving, q.photoDetail];
 		untrack(() => draw());
 	});
 
@@ -696,7 +696,7 @@
 		const ratio = moving ? basePixelRatio * q.movingScale : basePixelRatio;
 		if (renderer.getPixelRatio() !== ratio) renderer.setPixelRatio(ratio);
 		if (moved) movedAt = t0;
-		const detailChanged = terrain?.setDetail(terrainFalloffOf(q, moving), q.photoDetail) ?? false;
+		const detailChanged = terrain?.setDetail(terrainTilesOf(q, moving), q.terrainFalloff, q.photoDetail) ?? false;
 		const v = cameraView(camera, scratch!, host.clientHeight || 800);
 		const ask = gate.state(cam, v, performance.now(), detailChanged);
 		if (ask === 'due') {

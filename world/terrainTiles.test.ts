@@ -266,17 +266,34 @@ describe('terrain tiles', () => {
 		const tiles = (view: View) => selectTiles(frame, [0, 0, 20], { ...tt.o }, view);
 		const finest = (sel: [number, number, number][]) => sel.filter(([z]) => z === Math.max(...sel.map(([zz]) => zz))).length;
 		const none = tiles(wide), noneZoomed = tiles(zoomed);
-		expect(tt.setDetail(0, 1)).toBe(false);
-		expect(tt.setDetail(1, 1)).toBe(true);
-		expect(tt.setDetail(1, 1)).toBe(false);
+		expect(tt.setDetail(1, 0, 1)).toBe(false);
+		expect(tt.setDetail(1, 1, 1)).toBe(true);
+		expect(tt.setDetail(1, 1, 1)).toBe(false);
 		const steep = tiles(wide);
 		expect(steep.length).toBeLessThan(none.length * 0.85);
 		// the near ground: at least as many finest tiles as without the falloff
 		expect(finest(steep)).toBeGreaterThanOrEqual(finest(none));
 		// zoomed, the far ground looks near: the falloff takes little
 		expect(tiles(zoomed).length).toBeGreaterThan(noneZoomed.length * 0.95);
-		expect(tt.setDetail(0, 1)).toBe(true);
+		expect(tt.setDetail(1, 0, 1)).toBe(true);
 		expect(tiles(wide)).toEqual(none);
+	});
+
+	it('with 2 m data near, the falloff moves detail but not cost; the tile share cuts the cost (ea31)', () => {
+		const frame = new Frame(50.187, 14.661, 230);
+		const tt = new TerrainTiles(THREE, { tileUrl: 'http://e/{z}/{x}/{y}', frame, requests: new WorldRequests(), globe: false });
+		const view: View = { dir: [1, 0, 0], fovY: 55, aspect: 1.6, heightPx: 900 };
+		const tiles = () => selectTiles(frame, [0, 0, 20], { ...tt.o }, view, () => [200, 260], () => 2);
+		const finest = (sel: [number, number, number][]) => sel.filter(([z]) => z === 18).length;
+		const all = tiles();
+		tt.setDetail(1, 1.5, 1);
+		const steep = tiles();
+		expect(steep.length).toBeGreaterThan(all.length * 0.95);
+		expect(finest(steep)).toBeGreaterThan(finest(all));
+		tt.setDetail(0.5, 0, 1);
+		expect(tiles().length).toBeLessThan(all.length * 0.55);
+		// the finest detail stays reachable on the fewer tiles
+		expect(finest(tiles())).toBeGreaterThan(0);
 	});
 
 	it('fills a hole ring by ring from its edge, marks it, and leaves a hole too wide alone', () => {
