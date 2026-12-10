@@ -137,6 +137,13 @@ describe('terrain tiles', () => {
 		expect(maxDistance('peak', 110)).toBe(120_000);
 	});
 
+	it('the names reach scales every cap; to the horizon none is left (ea34)', () => {
+		for (const kind of ['peak', 'residential', 'water', 'building'])
+			expect(maxDistance(kind, 1, 2)).toBe(2 * maxDistance(kind, 1));
+		expect(maxDistance('peak', 1, Infinity)).toBe(Infinity);
+		expect(maxDistance('residential', 110, 4)).toBe(4 * maxDistance('residential', 110));
+	});
+
 	it('a tile mesh is its vertices where geodesy puts them, relative to its own centre', () => {
 		const n = 65, z = 15, [x, y] = tileOf(50.187, 14.661, 15);
 		const h = new Float32Array(n * n).fill(260);

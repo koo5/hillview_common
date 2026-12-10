@@ -69,15 +69,16 @@ export type Named = {
  * How far from the camera a kind is named at all, metres. The map's names (streets, water,
  * buildings) reach further by the view's magnification, `zoom` (worldLabels' zoomOf): through a
  * telephoto a street 10 km off is as legible as one 200 m off is to the eye -- up to the map tiles'
- * own reach. Peaks and places keep the bench's caps: their pool is what limits them.
+ * own reach. Peaks and places keep the bench's caps: their pool is what limits them. `reach` scales every cap (the
+ * viewer's names reach, ea34: a screenshot may name what lies 300 km off); Infinity names all the pool holds.
  */
-export function maxDistance(kind: string, zoom = 1): number {
-	if (TERRAIN_KINDS.has(kind)) return 120_000;
-	if (PLACE_KINDS.has(kind)) return PLACE_MAX_DIST_M[kind] ?? 120_000;
+export function maxDistance(kind: string, zoom = 1, reach = 1): number {
+	if (TERRAIN_KINDS.has(kind)) return 120_000 * reach;
+	if (PLACE_KINDS.has(kind)) return (PLACE_MAX_DIST_M[kind] ?? 120_000) * reach;
 	const z = Math.max(1, zoom);
-	if (kind === 'water') return Math.min(30_000, 3_000 * z);
-	if (kind === 'building') return Math.min(30_000, 600 * z);
-	return Math.min(30_000, 1_500 * z); // streets and paths
+	if (kind === 'water') return Math.min(30_000, 3_000 * z) * reach;
+	if (kind === 'building') return Math.min(30_000, 600 * z) * reach;
+	return Math.min(30_000, 1_500 * z) * reach; // streets and paths
 }
 
 /**
@@ -151,7 +152,7 @@ export function liftOf(ridgeV: number, v: number, p5: number): number | null {
  * `view` and `proj` are three's column-major matrixWorldInverse and projectionMatrix.
  */
 export function project(list: Named[], view: ArrayLike<number>, proj: ArrayLike<number>, cam: Vec3,
-	W: number, H: number, relief: Relief | null, zoom = 1): Projected[] {
+	W: number, H: number, relief: Relief | null, zoom = 1, reach = 1): Projected[] {
 	const out: Projected[] = [];
 	const e = view, p = proj;
 	/** a scene point to texture u, v and view depth, or null when behind the camera */
@@ -168,7 +169,7 @@ export function project(list: Named[], view: ArrayLike<number>, proj: ArrayLike<
 	const clamp01 = (t: number) => Math.min(1, Math.max(0, t));
 	for (const n of list) {
 		const d = Math.hypot(n.s[0] - cam[0], n.s[1] - cam[1]);
-		if (d > maxDistance(n.kind, zoom)) continue;
+		if (d > maxDistance(n.kind, zoom, reach)) continue;
 		const [x, y, z] = relieved(n.s, cam, relief);
 		const own = toScreen(x, y, z);
 		if (!own || !(own.u >= 0 && own.u <= 1 && own.v >= 0 && own.v <= 1)) continue;
@@ -200,7 +201,7 @@ export const FONT = '500 12px system-ui, sans-serif';
  * one (not yet probed, or the occluder fills the picture above it) it is not drawn.
  */
 export function arrange(items: Projected[], vis: Map<string, Judged>, measure: (t: string) => number,
-	W: number, H: number): Placed[] {
+	W: number, H: number, reach = 1): Placed[] {
 	const shown: (Projected & { cls: Cls })[] = [];
 	for (const it of items) {
 		if (it.n.alpha !== undefined && it.n.alpha <= 0) continue;
@@ -208,7 +209,7 @@ export function arrange(items: Projected[], vis: Map<string, Judged>, measure: (
 		if (!v) continue;
 		if (v.seen) shown.push({ ...it, cls: 'seen' });
 		else if (PLACE_KINDS.has(it.n.kind) && it.n.priority >= DIRECTION_MIN_PRIORITY &&
-			it.d <= DIRECTION_MAX_DIST_M && v.own >= DIRECTION_MIN_OCCLUDER_M &&
+			it.d <= DIRECTION_MAX_DIST_M * reach && v.own >= DIRECTION_MIN_OCCLUDER_M &&
 			it.ridgeCy != null && it.ridgeCy >= 0 && it.ridgeCy < it.cy)
 			shown.push({ ...it, cy: it.ridgeCy, cls: 'direction' });
 	}

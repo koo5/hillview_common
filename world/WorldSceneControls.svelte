@@ -4,7 +4,7 @@
 	 * layer the channel does not have is not offered. Its own pointer events, as the credit line's: the scene captures
 	 * a pointer that goes down on it, and a control under that capture never gets its click.
 	 */
-	import type { SceneLayers } from './sceneLayers';
+	import { NAMES_REACH, type SceneLayers } from './sceneLayers';
 	import { FLY_LAYOUTS, MIN_FLY_MPS, MAX_FLY_MPS } from './flight';
 	import { WORLD_POINT_BUDGETS } from './worldPointBudget';
 	import { POINT_SIZING } from './pointSizing';
@@ -102,6 +102,16 @@
 					<legend>On the ground</legend>
 					{#if names}
 						<label><input type="checkbox" bind:checked={layers.names} data-testid="{testid}-names-toggle" /> place names</label>
+						{#if layers.names}
+							<label title="how far names are drawn: every kind's distance times this, or all the way to the horizon (as far as earth answers, 200 km): for still pictures, whatever it costs">
+								reach
+								<select bind:value={layers.namesReach} data-testid="{testid}-names-reach">
+									{#each NAMES_REACH as r (r)}
+										<option value={r}>{r === 1 ? 'normal' : r === 'horizon' ? 'to the horizon' : `x${r}`}</option>
+									{/each}
+								</select>
+							</label>
+						{/if}
 					{/if}
 					{#if models}
 						<label title="IPR Praha's 3D city models"><input type="checkbox" bind:checked={layers.models} data-testid="{testid}-models" /> city models</label>
@@ -127,6 +137,7 @@
 			<fieldset>
 				<legend>Readout</legend>
 				<label><input type="checkbox" bind:checked={layers.readout} data-testid="{testid}-readout-toggle" /> heights (camera, ground, landings)</label>
+				<label title="the bearing under each part of the view, along its foot"><input type="checkbox" bind:checked={layers.compass} data-testid="{testid}-compass-toggle" /> compass</label>
 			</fieldset>
 			<!-- what a frame may cost (sceneQuality): the moving choices apply until the view rests, then it is drawn in full -->
 			<fieldset data-testid="{testid}-quality">

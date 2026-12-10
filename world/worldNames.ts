@@ -23,6 +23,8 @@ export type NamesFrame = {
 	relief: Relief | null;
 	/** the view's magnification (worldLabels' zoomOf) */
 	zoom: number;
+	/** how far names reach, a factor on every kind's cap; Infinity: all the pool holds (sceneLayers.namesReach) */
+	reach: number;
 };
 
 /** the verdicts kept at most: every name ever probed has one, and a long flight passes tens of thousands */
@@ -94,7 +96,7 @@ export class WorldNames {
 		if (!ctx) return null;
 		const { camera } = f;
 		let items = project(f.list, camera.matrixWorldInverse.elements, camera.projectionMatrix.elements,
-			camera.position.toArray(), W, H, f.relief, f.zoom);
+			camera.position.toArray(), W, H, f.relief, f.zoom, f.reach);
 		// best first, so a crowded view spends the probe's budget on the names that would win
 		items.sort((a, b) => b.n.priority - a.n.priority || a.depth - b.depth);
 		if (items.length > DepthProbe.MAX) items = items.slice(0, DepthProbe.MAX);
@@ -136,7 +138,7 @@ export class WorldNames {
 			}
 			return w;
 		};
-		const placed = arrange(items, vis, measure, W, H);
+		const placed = arrange(items, vis, measure, W, H, f.reach);
 		paint(ctx, placed);
 		let seen = 0;
 		for (const it of items) if (vis.get(it.n.id)?.seen) seen++;

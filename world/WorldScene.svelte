@@ -27,7 +27,7 @@
 	import { onDestroy, onMount, untrack } from 'svelte';
 	import type * as THREE_NS from 'three';
 	import { Frame, rigid, type Vec3 } from './geodesy';
-	import { headingOf, localAxes } from './compass';
+	import { headingOf, headingTicks, localAxes, paintTape } from './compass';
 	import { FLY_SPEED_PREF, Flight, FlyKeys, LOOK_RAD_PER_PX, boundedFlySpeed, earthUpThrust, flySpeedLabel, keyBelongsToControl, lookScale,
 		pathOffsetM, savedFlySpeed, scaledFov, zoomedFov, ZOOM_PLUS_MINUS } from './flight';
 	import { groundDrag, touchMetresPerPixel, touchPair, TouchTravel, wheelFov, type Point, type TouchPair } from './sceneGestures';
@@ -36,7 +36,7 @@
 	import { SOURCE_NAMES, TerrainTiles, horizonM, zoomOf } from './terrainTiles';
 	import { DepthTarget, createWorldRenderer, rendererName, type DepthMode } from './renderer';
 	import { antialiased, effectiveDrawMiB, effectiveQuality, namesCheckDue, qualitySaid, terrainTilesOf } from './sceneQuality';
-	import { LabelPool } from './labelPool';
+	import { LabelPool, NAMES_POOL_M, NAMES_RADIUS_LIMIT_M } from './labelPool';
 	import { WorldNames } from './worldNames';
 	import { ViewGate, cameraView } from './view';
 	import { AtlasCloud, atlasCredits, loadAtlases, loadTowns, type AtlasVersion } from './atlasCloud';
@@ -48,7 +48,7 @@
 	import type { AtlasCameras, AtlasCamerasTown } from './atlasCameras';
 	import { WorldRequests } from './worldRequests';
 	import { layerProgress, type LoadProgress } from './loadProgress';
-	import { followChannels, groundSources, layersSaid, readLayers, type SceneLayers } from './sceneLayers';
+	import { followChannels, groundSources, layersSaid, readLayers, type NamesReach, type SceneLayers } from './sceneLayers';
 	import { BurstMeter, IDLE_MS, isSoftwareRenderer, perfLine, type ScenePerf } from './framePerf';
 	import { atlasStats, statsReporter, type SceneStats } from './sceneStats';
 	import WorldRequestPanel from './WorldRequestPanel.svelte';
@@ -203,6 +203,11 @@
 	let worldNames: WorldNames | null = null;
 	let depthTarget: DepthTarget | null = null;
 	let namesCanvas = $state<HTMLCanvasElement>();
+	/** the heading tape (compass.ts), its credit line to stand above, and what it last said (bearing, pitch, hfov) */
+	let compassCanvas = $state<HTMLCanvasElement>();
+	let creditsEl = $state<HTMLDivElement>();
+	let headingAttr = $state('');
+	let compassKey = '';
 	/** placed/seen/considered names, as the workbench's data-names says them */
 	let namesAttr = $state('');
 	let namesRepaint = 0;
@@ -248,6 +253,8 @@
 	 * interval (sceneQuality.namesCheckDue) */
 	let namesCheckedAt = -Infinity, movedAt = -Infinity;
 	let namesTimer: ReturnType<typeof setTimeout> | 0 = 0;
+	/** the horizon from where the camera is, metres (render's; the names' reach to the horizon reads it) */
+	let horizonNowM = 0;
 	/** OpenStreetMap's tiles read off the renderer's thread, for the scene's life */
 	let mvtWorker: MvtWorker | null = null;
 	/** the renderer's own pixel ratio, the full resolution; a moving frame draws at a fraction of it */
@@ -406,6 +413,11 @@
 			footprints.setKinds(kinds);
 			changed();
 		});
+	});
+	/** the compass shown or hidden, or the credit line under it opened or folded: the tape is painted again */
+	$effect(() => {
+		void [layers.compass, creditsOpen];
+		untrack(() => queueMicrotask(drawCompass));
 	});
 	/** the buildings' walls solid or see-through, as chosen: the tiles standing change at once */
 	$effect(() => {
@@ -583,6 +595,13 @@
 	});
 
 	/** project, probe (with the frame's depth), lay out and paint the names; `depth` null paints the last verdicts */
+	/** the names pool's radius for a reach: the bench's 120 km times the factor, or the horizon from here (in steps of
+	 * 20 km, so climbing asks again only now and then), never past what earth answers (NAMES_RADIUS_LIMIT_M) */
+	function namesPoolRadiusM(reach: NamesReach, horizon: number): number {
+		const want = reach === 'horizon' ? Math.max(NAMES_POOL_M, Math.ceil(horizon / 20_000) * 20_000) : NAMES_POOL_M * reach;
+		return Math.min(NAMES_RADIUS_LIMIT_M, want);
+	}
+
 	function drawNames(depth: THREE_NS.Texture | null) {
 		if (!namesCanvas || !camera || !renderer || !three) return;
 		const W = host.clientWidth || 1, H = host.clientHeight || 1;
@@ -604,11 +623,13 @@
 			namesAttr = '';
 			return;
 		}
+		labelPool.setRadius(namesPoolRadiusM(layers.namesReach, horizonNowM));
 		labelPool.update(camera.position.toArray() as Vec3);
 		const t = terrain;
 		const list = labelPool.named(t ? (la, lo) => t.heightAt(la, lo) : null, t?.version ?? -1, [0, 0, 0]);
 		const r = worldNames.draw(namesCanvas, W, H, { renderer, camera, list, depth, depthHeight: depthTarget.target.height,
-			reversed: depthMode === 'reversed', relief: null, zoom: zoomOf(cameraView(camera, scratch!, H)) });
+			reversed: depthMode === 'reversed', relief: null, zoom: zoomOf(cameraView(camera, scratch!, H)),
+			reach: layers.namesReach === 'horizon' ? Infinity : layers.namesReach });
 		if (r) namesAttr = `${r.placed}/${r.seen}/${r.items}${labelPool.stats.loading ? ' loading' : ''}`;
 	}
 
@@ -685,7 +706,8 @@
 		if (layers.readout) readout = readoutOf(cam);
 		camera.fov = fov;
 		camera.near = depthMode === 'reversed' ? 0.05 : 0.5;
-		camera.far = Math.max(5_000, horizonM(flying ? flownEyeM : Math.max(eyeM, (view?.altitude ?? standOn) - standOn)) * 1.5 + 50_000);
+		horizonNowM = horizonM(flying ? flownEyeM : Math.max(eyeM, (view?.altitude ?? standOn) - standOn));
+		camera.far = Math.max(5_000, horizonNowM * 1.5 + 50_000);
 		camera.updateProjectionMatrix();
 		// the view moves while its camera changes and until it has rested IDLE_MS; the frame after that is drawn in full
 		const pose = [...cam, ...camera.quaternion.toArray(), camera.fov].join();
@@ -767,6 +789,47 @@
 			restTimer = setTimeout(rest, IDLE_MS);
 		}
 		drawnPose = pose;
+		drawCompass();
+	}
+
+	/** THE HEADING TAPE, as the workbench's viewer paints it (hc compass.ts; the operator 12-10: "i need the compass bar
+	 * that workbench has"): the bearing under each column of the picture, true north at the camera, above the credit
+	 * line. Painted only when the view, its size or the line under it changed */
+	function drawCompass() {
+		const cv = compassCanvas;
+		if (!cv || !camera || !frame || !three) return;
+		const W = host.clientWidth || 1, H = host.clientHeight || 1, dpr = window.devicePixelRatio || 1;
+		const lift = creditsEl ? Math.max(0, Math.round(host.getBoundingClientRect().bottom - creditsEl.getBoundingClientRect().top)) : 0;
+		const key = `${layers.compass}|${lift}|${W}x${H}|${camera.fov}|${camera.zoom}|` +
+			camera.matrixWorld.elements.map((v) => v.toFixed(6)).join(',');
+		if (key === compassKey) return;
+		compassKey = key;
+		if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) {
+			cv.width = Math.round(W * dpr);
+			cv.height = Math.round(H * dpr);
+		}
+		const ctx = cv.getContext('2d');
+		if (!ctx) return;
+		ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+		ctx.clearRect(0, 0, W, H);
+		if (!layers.compass) {
+			headingAttr = '';
+			return;
+		}
+		const ax = localAxes(frame, camera.position.toArray() as Vec3);
+		const v = new three.Vector3();
+		const xs: number[] = [], bs: number[] = [];
+		for (let x = 0; x <= W; x += 6) {
+			v.set((2 * x) / W - 1, 0, 0.5).unproject(camera).sub(camera.position);
+			xs.push(x);
+			bs.push(headingOf([v.x, v.y, v.z], ax).bearing);
+		}
+		const d = camera.getWorldDirection(v);
+		const c = headingOf([d.x, d.y, d.z], ax);
+		const fovY = (2 * Math.atan(Math.tan((camera.fov * Math.PI) / 360) / (camera.zoom || 1)) * 180) / Math.PI;
+		const hfov = (2 * Math.atan(Math.tan((fovY * Math.PI) / 360) * camera.aspect) * 180) / Math.PI;
+		paintTape(ctx, W, H, headingTicks(xs, bs), { bearing: c.bearing, pitch: c.pitch, hfov }, 1, lift);
+		headingAttr = `${c.bearing.toFixed(2)},${c.pitch.toFixed(2)},${hfov.toFixed(3)}`;
 	}
 
 	/** the view has rested: its burst is reported, and the frame is drawn again in full */
@@ -1198,6 +1261,7 @@
 	aria-label="3D world: drag to look around, scroll or pinch to zoom, drag two fingers up or down to move forward or backward and sideways to sidestep; the stick raises or lowers the camera"
 >
 	<canvas class="names" bind:this={namesCanvas} data-testid="{testid}-names"></canvas>
+	<canvas class="compass" bind:this={compassCanvas} data-testid="{testid}-compass" data-heading={headingAttr}></canvas>
 	<!-- the loading overlay, as the workbench shows it; its own pointer and wheel, so its list scrolls and its controls
 		 click under the scene's capture -->
 	<div class="loading" role="region" aria-label="Loading" onpointerdown={(e) => e.stopPropagation()} onwheel={(e) => e.stopPropagation()}
@@ -1224,7 +1288,7 @@
 	{#if credits.length}
 		<!-- its own pointer events: the scene captures a pointer that goes down on it, and a link or button
 			 under that capture never gets its click -->
-		<div class="credits" role="note" data-testid="{testid}-credits" data-open={creditsOpen} onpointerdown={(e) => e.stopPropagation()}>
+		<div class="credits" bind:this={creditsEl} role="note" data-testid="{testid}-credits" data-open={creditsOpen} onpointerdown={(e) => e.stopPropagation()}>
 			<button type="button" class="credits-toggle" aria-expanded={creditsOpen} title={creditsOpen ? 'Hide credits' : 'Credits'}
 				data-testid="{testid}-credits-toggle" onclick={() => (creditsToggled = !creditsOpen)}>ⓘ</button>
 			{#if creditsOpen}
@@ -1257,9 +1321,12 @@
 		height: 100%;
 	}
 	/* over the WebGL canvas, under every control; the pointer goes through to the scene */
-	.names {
+	.names,
+	.compass {
 		position: absolute;
 		inset: 0;
+		width: 100%;
+		height: 100%;
 		pointer-events: none;
 	}
 	/* a host whose own UI overlaps the scene's top edge moves the overlay and the controls clear with

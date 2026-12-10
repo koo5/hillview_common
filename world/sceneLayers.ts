@@ -10,6 +10,10 @@ import { DEFAULT_WORLD_POINT_MIB, WORLD_POINT_BUDGETS } from './worldPointBudget
 import { initialPointSizing, readPointSizing, type PointSizing } from './pointSizing';
 import { initialQuality, readQuality, type SceneQuality } from './sceneQuality';
 
+/** the names' reach offered: a factor on every cap, or the horizon */
+export const NAMES_REACH = [1, 2, 4, 'horizon'] as const;
+export type NamesReach = (typeof NAMES_REACH)[number];
+
 export type SceneLayers = {
 	/** the terrain model: the ground everything stands on, drawn or not */
 	terrain: TerrainModel;
@@ -40,8 +44,13 @@ export type SceneLayers = {
 	cameras: boolean;
 	/** place names (peaks, towers, places) over the scene */
 	names: boolean;
+	/** how far names reach: a factor on every kind's cap, or to the horizon whatever it costs (ea34: the scene
+	 * makes still screenshots too) */
+	namesReach: NamesReach;
 	/** the height readout: the camera, the ground under it and where that came from, the last landing (2026-11-02) */
 	readout: boolean;
+	/** the heading tape along the scene's foot: bearings across the view, as the workbench's viewer has it */
+	compass: boolean;
 	/** how much a frame may cost (sceneQuality.ts) */
 	quality: SceneQuality;
 };
@@ -51,7 +60,7 @@ export type SceneLayers = {
 export function defaultLayers(channels: readonly string[]): SceneLayers {
 	return { terrain: 'bare', terrainShown: true, ortho: true, models: true, authoredModels: false, osmBuildings: true, osmRoads: true, osmWalls: true,
 		osmWater: true,
-		atlas: channels[0] ?? null, atlasMiB: DEFAULT_WORLD_POINT_MIB, atlasHeldMiB: DEFAULT_WORLD_POINT_MIB, atlasSizing: initialPointSizing(), cameras: false, names: true, readout: false, quality: initialQuality() };
+		atlas: channels[0] ?? null, atlasMiB: DEFAULT_WORLD_POINT_MIB, atlasHeldMiB: DEFAULT_WORLD_POINT_MIB, atlasSizing: initialPointSizing(), cameras: false, names: true, namesReach: 1, readout: false, compass: true, quality: initialQuality() };
 }
 
 /** The atlas choice when the host offers other channels (the workbench's pins): "none" stays none, a channel still
@@ -96,7 +105,9 @@ export function readLayers(saved: string | null, channels: readonly string[]): S
 		atlasSizing: readPointSizing(v.atlasSizing),
 		cameras: typeof v.cameras === 'boolean' ? v.cameras : d.cameras,
 		names: typeof v.names === 'boolean' ? v.names : d.names,
+		namesReach: (NAMES_REACH as readonly unknown[]).includes(v.namesReach) ? (v.namesReach as NamesReach) : d.namesReach,
 		readout: typeof v.readout === 'boolean' ? v.readout : d.readout,
+		compass: typeof v.compass === 'boolean' ? v.compass : d.compass,
 		quality: readQuality(v.quality)
 	};
 }
@@ -106,7 +117,7 @@ export function layersSaid(l: SceneLayers): string {
 	const on: [boolean, string][] = [
 		[l.terrainShown, l.terrain], [l.terrainShown && l.ortho, 'ortho'], [l.models, 'models'],
 		[l.authoredModels, 'authored'], [l.osmBuildings, 'buildings'], [l.osmRoads, 'roads'], [l.osmWalls, 'walls'],
-		[l.osmWater, 'water'], [l.atlas !== null, `atlas${l.atlasMiB}`], [l.cameras, 'cameras'], [l.names, 'names']
+		[l.osmWater, 'water'], [l.atlas !== null, `atlas${l.atlasMiB}`], [l.cameras, 'cameras'], [l.names, l.namesReach === 1 ? 'names' : `names-${l.namesReach}`]
 	];
 	return on.filter(([drawn]) => drawn).map(([, said]) => said).join('+') || 'none';
 }
