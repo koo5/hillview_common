@@ -157,7 +157,15 @@
 						</select>
 					</label>
 				{/if}
-				<label title="how fast the terrain coarsens with distance; zooming in counts as coming nearer. The near ground keeps its detail">
+				<label title="how many terrain tiles a frame draws: fewer is cheaper; the finest detail stays reachable, on fewer tiles">
+					terrain tiles
+					<select bind:value={layers.quality.terrainTiles} data-testid="{testid}-quality-terrain-tiles">
+						{#each QUALITY.terrainTiles as t (t)}
+							<option value={t}>{t === 1 ? 'all' : `${Math.round(t * 100)} %`}</option>
+						{/each}
+					</select>
+				</label>
+				<label title="where the terrain's detail goes: further from the far ground to the near; zooming in counts as coming nearer. Costs the same">
 					terrain far detail
 					<select bind:value={layers.quality.terrainFalloff} data-testid="{testid}-quality-terrain-falloff">
 						{#each QUALITY.terrainFalloff as f (f)}
@@ -165,7 +173,7 @@
 						{/each}
 					</select>
 				</label>
-				<label title="the terrain coarsens faster with distance while the view moves, refined once it rests; its coarser tiles load as it moves, so it helps on long flights">
+				<label title="half the terrain tiles while the view moves, refined once it rests">
 					<input type="checkbox" bind:checked={layers.quality.terrainCoarserMoving} data-testid="{testid}-quality-terrain-moving" /> coarser terrain while moving
 				</label>
 				{#if ortho}

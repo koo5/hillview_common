@@ -837,6 +837,7 @@ export class TerrainTiles {
 		// (Melnik 81 % at 220, 76 % at 400).
 		this.o = { minZ: 0, maxZ: 18, pixelError: 3, maxTiles: 220, radiusM: Infinity, orthoMaxZ: 20, photoDetail: 1, falloff: 0,
 			...opts };
+		this.fullTiles = this.o.maxTiles;
 		this.group = new THREE.Group();
 		this.group.name = 'terrain';
 		if (opts.globe !== false) {
@@ -958,10 +959,17 @@ export class TerrainTiles {
 		return photoDz(t.z, px * this.o.photoDetail, this.o.maxZ, this.o.orthoMaxZ);
 	}
 
-	/** How steeply the ground's detail falls with apparent distance (selectTiles' falloff; 0 none) and the photo's
-	 * detail (photoDetail). Whether that changed, so the caller asks the tiles again; a photo already drawn finer stays */
-	setDetail(falloff: number, photoDetail: number): boolean {
-		if (this.o.falloff === falloff && this.o.photoDetail === photoDetail) return false;
+	/** the tile budget given at construction, which setDetail's share scales */
+	private fullTiles: number;
+
+	/** The ground's tiles, a share of the budget (1 all): what a frame's terrain costs, since the selection splits the
+	 * tiles that look biggest until the budget is spent (from a town with 2 m data, always: ea31). How steeply detail
+	 * falls with apparent distance (selectTiles' falloff; 0 none), which moves detail and not cost. The photo's detail.
+	 * Whether any changed, so the caller asks the tiles again; a photo already drawn finer stays */
+	setDetail(tiles: number, falloff: number, photoDetail: number): boolean {
+		const maxTiles = Math.max(8, Math.round(this.fullTiles * tiles));
+		if (this.o.maxTiles === maxTiles && this.o.falloff === falloff && this.o.photoDetail === photoDetail) return false;
+		this.o.maxTiles = maxTiles;
 		this.o.falloff = falloff;
 		this.o.photoDetail = photoDetail;
 		return true;
