@@ -96,6 +96,9 @@
 		onstats?: (stats: SceneStats) => void;
 		/** how the scene kept up while it moved: once per burst of moving frames, after the view rests (framePerf) */
 		onperf?: (perf: ScenePerf) => void;
+		/** a perf test starts: the host sets its own part of the page to the run's (photo sources off, its map
+		 * plain), and hands back what puts it back after the run */
+		onbenchstart?: () => (() => void) | void;
 		/** the view started moving (true), or has rested IDLE_MS (false): a host can hold its own work on the
 		 * observer's place (a map's markers) until it rests */
 		onmoving?: (moving: boolean) => void;
@@ -108,7 +111,7 @@
 	let {
 		earthUrl, channel = 'prod', lat, lon, bearing, pitch = -5, eyeM = 2, initialAltitude, fovY = 55, landAtEye = false,
 		onview, onshare,
-		onlook, oneye, onmove, locationPrecisionM = 1, atlasUrl, atlasChannels = ['prod'], onstats, onperf, onmoving, authoredModels,
+		onlook, oneye, onmove, locationPrecisionM = 1, atlasUrl, atlasChannels = ['prod'], onstats, onperf, onmoving, onbenchstart, authoredModels,
 		layersKey = 'world.scene.layers', testid = 'world-scene'
 	}: Props = $props();
 
@@ -907,6 +910,7 @@
 		const start = { lat, lon, bearing, pitch: BENCH_PITCH_DEG, eyeM: BENCH_EYE_M };
 		const ownZoom = zoom;
 		zoom = BENCH_FOV_DEG;
+		const restoreHost = onbenchstart?.();
 		await backToStart(start);
 		const run = Date.now().toString(36);
 		const results: BenchResult[] = [];
@@ -935,6 +939,7 @@
 			benchNow = null;
 			layers = ownLayers;
 			zoom = ownZoom;
+			restoreHost?.();
 			benchRunning = false;
 			await backToStart({ ...start, ...own });
 			bench = { ...bench!, results: [...results], done: true, step: benchCancel ? 'stopped' : 'done' };
@@ -961,7 +966,8 @@
 			(PerformanceObserver.supportedEntryTypes ?? []).includes('longtask');
 		meter = new BurstMeter((burst) => {
 			perf = { ...burst, layers: layersSaid(layers), quality: qualitySaid(effectiveQuality(layers.quality, software), antialias),
-				dpr: basePixelRatio, width: Math.floor(host.clientWidth * basePixelRatio),
+				dpr: basePixelRatio, viewport: `${window.innerWidth}x${window.innerHeight}`,
+				width: Math.floor(host.clientWidth * basePixelRatio),
 				height: Math.floor(host.clientHeight * basePixelRatio), software, bench: benchNow };
 			onperf?.(perf);
 			benchWaiter?.(perf);
