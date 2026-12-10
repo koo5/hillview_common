@@ -42,6 +42,8 @@ export type ScenePerf = BurstPerf & {
 	height: number;
 	/** the frame drawn on the CPU (a software rasterizer); null where the browser does not name its renderer */
 	software: boolean | null;
+	/** the perf test's run, set and move this burst was made by (sceneBench.benchTag); null outside one */
+	bench: string | null;
 };
 
 /** the nearest-rank percentile of sorted values */

@@ -1,0 +1,60 @@
+/**
+ * THE PERF TEST (ea31 B; the operator 12-10: "a 'perf test' button that will show a little overlay that will go
+ * through a 'demo'-like process of flying around and stuff repeatedly while toggling the settings you care about ...
+ * so i could just reload and click it and you get the stats"). A run goes through BENCH_SETS; for each, the scene
+ * settles, then makes each of BENCH_MOVES from the same place, and every move's burst (framePerf) is reported with its
+ * run, set and move. The viewer's own choices come back at the end. This module holds what is pure: the sets, the
+ * moves and the summary; the scene drives them (WorldScene).
+ */
+import { initialQuality } from './sceneQuality';
+import type { SceneLayers } from './sceneLayers';
+import type { ScenePerf } from './framePerf';
+
+/** one set of choices the run measures, applied on top of the viewer's own (a copy of them) */
+export type BenchSet = { name: string; apply: (l: SceneLayers) => void };
+
+/** before ea31's choices, as far as a running scene can be set back (antialiasing is read at start only) */
+const BEFORE = { movingScale: 1, namesCheckMs: 0, terrainTiles: 1, terrainFalloff: 0, terrainCoarserMoving: false,
+	photoDetail: 1, solidBuildings: false };
+
+export const BENCH_SETS: BenchSet[] = [
+	{ name: 'as chosen', apply: () => {} },
+	{ name: 'before ea31', apply: (l) => { l.quality = { ...l.quality, ...BEFORE, deviceProfile: 'chosen' }; } },
+	{ name: 'defaults', apply: (l) => { l.quality = initialQuality(); } },
+	{ name: 'defaults, half the tiles', apply: (l) => { l.quality = { ...initialQuality(), terrainTiles: 0.5 }; } },
+	{ name: 'defaults, half resolution moving', apply: (l) => { l.quality = { ...initialQuality(), movingScale: 0.5 }; } },
+	{ name: 'defaults, no names', apply: (l) => { l.quality = initialQuality(); l.names = false; } },
+	{ name: 'defaults, no OSM', apply: (l) => {
+		l.quality = initialQuality();
+		l.osmBuildings = l.osmRoads = l.osmWalls = l.osmWater = false;
+	} },
+	{ name: 'defaults, points drawn 32 MiB', apply: (l) => { l.quality = initialQuality(); l.atlasMiB = 32; } }
+];
+
+/** the moves made from the same place in every set: what a viewer does, each long enough for a burst */
+export type BenchMove = { name: 'turn' | 'fly' | 'rise'; ms: number };
+export const BENCH_MOVES: BenchMove[] = [{ name: 'turn', ms: 2500 }, { name: 'fly', ms: 3000 }, { name: 'rise', ms: 1500 }];
+/** how long a set may take to settle before its moves start anyway (a box drawing in software may never settle) */
+export const BENCH_SETTLE_MS = 30_000;
+/** degrees a turn sweeps per frame of the drag it stands for */
+export const BENCH_TURN_DEG = 1.5;
+
+/** a move's report as the run collects it */
+export type BenchResult = { set: string; move: string; perf: ScenePerf | null };
+
+/** the tag a report carries while a move runs (ScenePerf.bench): run, set, move */
+export function benchTag(run: string, set: string, move: string): string {
+	return `${run}|${set}|${move}`;
+}
+
+/** the overlay's summary: per set, each move's frames and its gaps (median / p95), or that no burst came */
+export function benchSummary(results: readonly BenchResult[]): { set: string; cells: string[] }[] {
+	const sets = [...new Set(results.map((r) => r.set))];
+	return sets.map((set) => ({
+		set,
+		cells: BENCH_MOVES.map((m) => {
+			const p = results.find((r) => r.set === set && r.move === m.name)?.perf;
+			return p ? `${p.frames} fr, ${Math.round(p.gapP50)}/${Math.round(p.gapP95)} ms` : '—';
+		})
+	}));
+}

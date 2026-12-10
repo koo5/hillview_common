@@ -50,6 +50,8 @@
 	import { layerProgress, type LoadProgress } from './loadProgress';
 	import { followChannels, groundSources, layersSaid, readLayers, type NamesReach, type SceneLayers } from './sceneLayers';
 	import { BurstMeter, IDLE_MS, isSoftwareRenderer, perfLine, type ScenePerf } from './framePerf';
+	import { BENCH_MOVES, BENCH_SETS, BENCH_SETTLE_MS, BENCH_TURN_DEG, benchSummary, benchTag, type BenchMove,
+		type BenchResult } from './sceneBench';
 	import { atlasStats, statsReporter, type SceneStats } from './sceneStats';
 	import WorldRequestPanel from './WorldRequestPanel.svelte';
 	import WorldSceneControls from './WorldSceneControls.svelte';
@@ -130,7 +132,11 @@
 		}
 	}
 	let layers = $state<SceneLayers>(untrack(() => readLayers(saved(layersKey), atlasChannels)));
-	$effect(() => keep(layersKey, JSON.stringify(layers)));
+	// a perf test's sets are its own: the viewer's choices are kept only outside one, and come back after it
+	$effect(() => {
+		const said = JSON.stringify(layers);
+		if (!benchRunning) keep(layersKey, said);
+	});
 	// the host's channels changed (the workbench's pins): the choice follows them, and their labels are read again
 	let channelsOffered = untrack(() => atlasChannels.join('\n'));
 	$effect(() => {
@@ -832,6 +838,101 @@
 		headingAttr = `${c.bearing.toFixed(2)},${c.pitch.toFixed(2)},${hfov.toFixed(3)}`;
 	}
 
+	// ---- the perf test (sceneBench.ts) ----
+	/** the run under way or its summary; the tag its reports carry; who waits for the next burst; a stop asked for */
+	let bench = $state<{ run: string; step: string; i: number; n: number; results: BenchResult[]; done: boolean } | null>(null);
+	let benchRunning = false;
+	let benchNow: string | null = null;
+	let benchWaiter: ((perf: ScenePerf | null) => void) | null = null;
+	let benchCancel = false;
+	const nextFrame = () => new Promise<number>((r) => requestAnimationFrame(r));
+	const pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+	/** the next burst's report, or null if none comes within `ms` */
+	function nextBurst(ms: number): Promise<ScenePerf | null> {
+		return new Promise((resolve) => {
+			const done = (perf: ScenePerf | null) => {
+				if (benchWaiter !== done) return;
+				benchWaiter = null;
+				clearTimeout(timer);
+				resolve(perf);
+			};
+			const timer = setTimeout(() => done(null), ms);
+			benchWaiter = done;
+		});
+	}
+
+	async function settledOrLate(ms: number) {
+		const t0 = performance.now();
+		while (!settled && performance.now() - t0 < ms && !benchCancel) await pause(250);
+	}
+
+	/** one of BENCH_MOVES: a drag turn (through the host's onlook, as a hand turns the view), a flight forward or up */
+	async function makeMove(move: BenchMove, from: { bearing: number; pitch: number }) {
+		if (move.name === 'turn') {
+			if (!onlook) return;
+			const t0 = performance.now();
+			for (let k = 1; performance.now() - t0 < move.ms && !benchCancel; k++) {
+				onlook({ bearing: (from.bearing + k * BENCH_TURN_DEG) % 360, pitch: from.pitch });
+				await nextFrame();
+			}
+			return;
+		}
+		const key = move.name === 'fly' ? 'KeyW' : 'KeyR';
+		flyKeys.press(key);
+		takeOff();
+		await pause(move.ms);
+		flyKeys.release(key);
+	}
+
+	/** back where the run started, looking the same way, at the same eye height */
+	async function backToStart(start: { lat: number; lon: number; bearing: number; pitch: number; eyeM: number }) {
+		if (flying) land('perf test');
+		onmove?.({ lat: start.lat, lon: start.lon });
+		onlook?.({ bearing: start.bearing, pitch: start.pitch });
+		oneye?.(start.eyeM);
+		await pause(IDLE_MS * 3);
+	}
+
+	/** the perf test: every set of BENCH_SETS, each move of BENCH_MOVES from where it started, its bursts reported
+	 * (ScenePerf.bench) and summed up in the overlay; the viewer's own choices back at the end */
+	async function runBench() {
+		if (benchRunning) return;
+		benchRunning = true;
+		benchCancel = false;
+		const own = JSON.parse(JSON.stringify(layers)) as SceneLayers;
+		const start = { lat, lon, bearing, pitch, eyeM };
+		const run = Date.now().toString(36);
+		const results: BenchResult[] = [];
+		bench = { run, step: 'starting', i: 0, n: BENCH_SETS.length * BENCH_MOVES.length, results, done: false };
+		try {
+			for (const set of BENCH_SETS) {
+				if (benchCancel) break;
+				const l = JSON.parse(JSON.stringify(own)) as SceneLayers;
+				set.apply(l);
+				layers = l;
+				bench = { ...bench!, step: `${set.name}: settling` };
+				await settledOrLate(BENCH_SETTLE_MS);
+				for (const move of BENCH_MOVES) {
+					if (benchCancel) break;
+					bench = { ...bench!, i: bench!.i + 1, step: `${set.name}: ${move.name}` };
+					benchNow = benchTag(run, set.name, move.name);
+					const burst = nextBurst(move.ms + 8000);
+					await makeMove(move, start);
+					results.push({ set: set.name, move: move.name, perf: await burst });
+					benchNow = null;
+					await backToStart(start);
+				}
+			}
+		} finally {
+			benchNow = null;
+			layers = own;
+			benchRunning = false;
+			await backToStart(start);
+			bench = { ...bench!, results: [...results], done: true, step: benchCancel ? 'stopped' : 'done' };
+		}
+	}
+
 	/** the view has rested: its burst is reported, and the frame is drawn again in full */
 	function rest() {
 		// a frame still waiting to be drawn is the view still moving: a slow one (software GL) comes later than IDLE_MS
@@ -853,8 +954,9 @@
 		meter = new BurstMeter((burst) => {
 			perf = { ...burst, layers: layersSaid(layers), quality: qualitySaid(effectiveQuality(layers.quality, software), antialias),
 				dpr: basePixelRatio, width: Math.floor(host.clientWidth * basePixelRatio),
-				height: Math.floor(host.clientHeight * basePixelRatio), software };
+				height: Math.floor(host.clientHeight * basePixelRatio), software, bench: benchNow };
 			onperf?.(perf);
+			benchWaiter?.(perf);
 		}, observed);
 		if (observed) {
 			longTasks = new PerformanceObserver((list) => {
@@ -1272,7 +1374,26 @@
 	</div>
 	{#if !loading && !error}
 		<WorldSceneControls bind:layers {onstick} {flySpeed} onflyspeed={setFlySpeed} onshare={onshare ? shareView : undefined} zoomKeys={ZOOM_PLUS_MINUS.label} ground={!!urls} ortho={!!urls?.orthoUrl} models={!!urls?.modelsUrl} osm={!!urls?.osmUrl} names={!!urls?.namesUrl}
-			atlas={atlasOptions} authoredModels={!!authoredModels} {testid} {software} />
+			atlas={atlasOptions} authoredModels={!!authoredModels} {testid} {software} onbench={runBench} />
+	{/if}
+	{#if bench}
+		<div class="bench" role="status" data-testid="{testid}-bench" data-done={bench.done} onpointerdown={(e) => e.stopPropagation()}>
+			{#if !bench.done}
+				<div>Perf test {bench.i}/{bench.n}: {bench.step}</div>
+				<button type="button" onclick={() => (benchCancel = true)} data-testid="{testid}-bench-stop">stop</button>
+			{:else}
+				<div>Perf test {bench.step} (run {bench.run}): frames, gap median/p95</div>
+				<table>
+					<thead><tr><th></th>{#each BENCH_MOVES as m (m.name)}<th>{m.name}</th>{/each}</tr></thead>
+					<tbody>
+						{#each benchSummary(bench.results) as row (row.set)}
+							<tr><td>{row.set}</td>{#each row.cells as c, i (i)}<td>{c}</td>{/each}</tr>
+						{/each}
+					</tbody>
+				</table>
+				<button type="button" onclick={() => (bench = null)} data-testid="{testid}-bench-close">close</button>
+			{/if}
+		</div>
 	{/if}
 	{#if layers.readout && readout}
 		<div class="readout" role="status" data-testid="{testid}-readout" title="Heights over the ellipsoid, as earth serves them (sea level here is about 44 m)"
@@ -1336,6 +1457,30 @@
 		top: var(--world-scene-inset-top, 8px);
 		left: 8px;
 		right: 52px;
+	}
+	/* the perf test's progress and summary, over the top of the scene, clear of the host's own buttons */
+	.bench {
+		position: absolute;
+		top: calc(var(--world-scene-inset-top, 8px) + 8px);
+		left: 50%;
+		transform: translateX(-50%);
+		max-width: calc(100% - 16px);
+		padding: 6px 10px;
+		background: rgba(10, 14, 20, 0.75);
+		color: #eef2f7;
+		font-size: 12px;
+		border-radius: 6px;
+		z-index: 2;
+	}
+	.bench table {
+		border-collapse: collapse;
+		margin: 4px 0;
+	}
+	.bench td,
+	.bench th {
+		padding: 1px 6px;
+		text-align: left;
+		white-space: nowrap;
 	}
 	.readout {
 		position: absolute;
