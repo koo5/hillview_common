@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import * as THREE from 'three';
 import { Frame } from './geodesy';
-import { FootprintTiles, buildMapTile, groundedTile, type GroundAt, type OsmKinds } from './footprintTiles';
+import { FootprintTiles, buildMapTile, groundedTile, wallShades, type GroundAt, type OsmKinds } from './footprintTiles';
 import { WorldRequests } from './worldRequests';
 import { decodeOsmTile, type OsmDecode, type OsmTile } from './mvt';
 
@@ -143,5 +143,36 @@ describe('FootprintTiles over vector tiles', () => {
 		};
 		expect(first(built).distanceTo(first(want))).toBeLessThan(0.01);
 		fp.dispose();
+	});
+});
+
+describe('the walls are shaded by the way they face', () => {
+	// a square, its walls in turn north, east, south and west of the building when wound counter-clockwise from SW
+	const sw = [lat - d, lon], se = [lat - d, lon + d], ne = [lat, lon + d], nw = [lat, lon];
+	const ccw = [sw, se, ne, nw, sw];   // walls: south, east, north, west
+	test('a wall facing the sun (south-south-west) is brighter than one facing north, whichever way the outline runs', () => {
+		const [south, east, north, west] = wallShades(ccw, false);
+		expect(south).toBeGreaterThan(north);
+		expect(west).toBeGreaterThan(east);
+		// wound the other way, the same walls get the same light
+		const cw = [...ccw].reverse();   // walls: west, north, east, south
+		const [w2, n2, e2, s2] = wallShades(cw, false);
+		expect([s2, e2, n2, w2].map((v) => v.toFixed(6))).toEqual([south, east, north, west].map((v) => v.toFixed(6)));
+		for (const v of [south, east, north, west]) expect(v).toBeGreaterThan(0.5);
+	});
+
+	test('a courtyard\'s walls face into it: the light falls the other way', () => {
+		const [south, , north] = wallShades(ccw, true);
+		expect(north).toBeGreaterThan(south);
+	});
+
+	test('the tile\'s walls carry their shades as colours, darker at the foot', () => {
+		const g = buildMapTile(THREE, new Frame(lat, lon, 230), { z: 15, x: 0, y: 0, buildings: [
+			{ id: 9, height_m: 9, height_source: 'levels', ring: ccw.map(([a, b]) => [a, b, 230]) }] } as never);
+		const walls = g.getObjectByName('building walls') as THREE.Mesh;
+		const c = walls.geometry.getAttribute('color');
+		expect(c.count).toBe(walls.geometry.getAttribute('position').count);
+		// the first wall's first vertex is at its foot, its third at its top
+		expect(c.getX(0)).toBeLessThan(c.getX(2));
 	});
 });

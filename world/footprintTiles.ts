@@ -100,6 +100,35 @@ function lookOfTile(group: THREE_NS.Group | undefined, solid: boolean) {
 	if (walls) lookOfWalls(walls.material, solid);
 }
 
+/** where the walls' light comes from: degrees clockwise from north, the sun of a summer afternoon (SSW) */
+const SUN_AZIMUTH_DEG = 210;
+/** a wall turned from the sun keeps this much of its colour; one facing it all (the operator 12-10: "a little") */
+const WALL_SHADOW = 0.62;
+/** a wall's foot against its top, as the ground shades it */
+const WALL_FOOT = 0.85;
+
+/**
+ * Each wall of a ring, lit by the direction its outer face looks: 1 facing SUN_AZIMUTH_DEG, WALL_SHADOW turned away,
+ * between by the cosine. A wall's outer face is read from the ring's winding (lat/lon, its own east-north plane): the
+ * outline's walls face out of the building, a courtyard's (`hole`) into the courtyard.
+ */
+export function wallShades(ring: readonly (readonly number[])[], hole: boolean): number[] {
+	const k = Math.cos((ring[0][0] * Math.PI) / 180);
+	const en = ring.map((v) => [v[1] * k, v[0]]);
+	let area = 0;
+	for (let i = 0; i + 1 < en.length; i++) area += en[i][0] * en[i + 1][1] - en[i + 1][0] * en[i][1];
+	// counter-clockwise: outward is right of travel; a courtyard's walls face the other way
+	const out = (area > 0) !== hole ? 1 : -1;
+	const a = (SUN_AZIMUTH_DEG * Math.PI) / 180, sun = [Math.sin(a), Math.cos(a)];
+	const lit: number[] = [];
+	for (let i = 0; i + 1 < en.length; i++) {
+		const dx = en[i + 1][0] - en[i][0], dy = en[i + 1][1] - en[i][1], len = Math.hypot(dx, dy) || 1;
+		const facing = (out * (dy * sun[0] - dx * sun[1])) / len;
+		lit.push(WALL_SHADOW + (1 - WALL_SHADOW) * (facing + 1) / 2);
+	}
+	return lit;
+}
+
 /** One tile's map as a group of merged line sets and one wall mesh (see-through until lookOfWalls says solid). */
 export function buildMapTile(THREE: Three, frame: Frame, t: MapTile, replaced = new Set<string>()): THREE_NS.Group {
 	const b = tileLonLat(t.z, t.x, t.y);
@@ -111,7 +140,7 @@ export function buildMapTile(THREE: Three, frame: Frame, t: MapTile, replaced = 
 	const grp = new THREE.Group();
 	grp.position.set(centre[0], centre[1], centre[2]);
 	const edges: Record<string, number[]> = { height: [], levels: [], default: [] };
-	const faces: number[] = [];
+	const faces: number[] = [], shade: number[] = [];
 	for (const bd of t.buildings ?? []) {
 		if (replaced.has(`way/${bd.id}`)) continue;
 		const ring = bd.ring;
@@ -120,15 +149,19 @@ export function buildMapTile(THREE: Three, frame: Frame, t: MapTile, replaced = 
 		const top = mean + bd.height_m;
 		const bucket = edges[bd.height_source ?? 'default'] ?? edges.default;
 		// walls round the outline and round each courtyard, from the ground under each vertex up to the one roof
-		for (const r of [ring, ...(bd.holes ?? [])]) {
+		[ring, ...(bd.holes ?? [])].forEach((r, ri) => {
 			const base = r.map((v) => at(v[0], v[1], v[2]));
 			const roof = r.map((v) => at(v[0], v[1], top));
+			const lit = wallShades(r, ri > 0);
 			for (let i = 0; i + 1 < r.length; i++) {
 				const g0 = base[i], g1 = base[i + 1], r0 = roof[i], r1 = roof[i + 1];
 				bucket.push(...g0, ...g1, ...r0, ...r1, ...g0, ...r0);
 				faces.push(...g0, ...g1, ...r1, ...g0, ...r1, ...r0);
+				// the wall's light at the roof, a little darker at its foot
+				const up = lit[i], foot = lit[i] * WALL_FOOT;
+				shade.push(foot, foot, foot, foot, foot, foot, up, up, up, foot, foot, foot, up, up, up, up, up, up);
 			}
-		}
+		});
 	}
 	for (const [k, arr] of Object.entries(edges)) {
 		if (!arr.length) continue;
@@ -139,7 +172,9 @@ export function buildMapTile(THREE: Three, frame: Frame, t: MapTile, replaced = 
 	if (faces.length) {
 		const g = new THREE.BufferGeometry();
 		g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(faces), 3));
-		const walls = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+		g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(shade), 3));
+		// shaded by the colours baked in (wallShades): no light in the scene, nothing more to draw a frame
+		const walls = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, vertexColors: true }));
 		walls.name = WALLS;
 		lookOfWalls(walls.material, false);
 		grp.add(walls);
