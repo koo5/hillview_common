@@ -49,6 +49,8 @@ export type SceneLayers = {
 	namesReach: NamesReach;
 	/** the height readout: the camera, the ground under it and where that came from, the last landing (2026-11-02) */
 	readout: boolean;
+	/** the heading tape along the scene's foot: bearings across the view, as the workbench's viewer has it */
+	compass: boolean;
 	/** how much a frame may cost (sceneQuality.ts) */
 	quality: SceneQuality;
 };
@@ -58,7 +60,7 @@ export type SceneLayers = {
 export function defaultLayers(channels: readonly string[]): SceneLayers {
 	return { terrain: 'bare', terrainShown: true, ortho: true, models: true, authoredModels: false, osmBuildings: true, osmRoads: true, osmWalls: true,
 		osmWater: true,
-		atlas: channels[0] ?? null, atlasMiB: DEFAULT_WORLD_POINT_MIB, atlasHeldMiB: DEFAULT_WORLD_POINT_MIB, atlasSizing: initialPointSizing(), cameras: false, names: true, namesReach: 1, readout: false, quality: initialQuality() };
+		atlas: channels[0] ?? null, atlasMiB: DEFAULT_WORLD_POINT_MIB, atlasHeldMiB: DEFAULT_WORLD_POINT_MIB, atlasSizing: initialPointSizing(), cameras: false, names: true, namesReach: 1, readout: false, compass: true, quality: initialQuality() };
 }
 
 /** The atlas choice when the host offers other channels (the workbench's pins): "none" stays none, a channel still
@@ -105,6 +107,7 @@ export function readLayers(saved: string | null, channels: readonly string[]): S
 		names: typeof v.names === 'boolean' ? v.names : d.names,
 		namesReach: (NAMES_REACH as readonly unknown[]).includes(v.namesReach) ? (v.namesReach as NamesReach) : d.namesReach,
 		readout: typeof v.readout === 'boolean' ? v.readout : d.readout,
+		compass: typeof v.compass === 'boolean' ? v.compass : d.compass,
 		quality: readQuality(v.quality)
 	};
 }

@@ -137,6 +137,7 @@
 			<fieldset>
 				<legend>Readout</legend>
 				<label><input type="checkbox" bind:checked={layers.readout} data-testid="{testid}-readout-toggle" /> heights (camera, ground, landings)</label>
+				<label title="the bearing under each part of the view, along its foot"><input type="checkbox" bind:checked={layers.compass} data-testid="{testid}-compass-toggle" /> compass</label>
 			</fieldset>
 			<!-- what a frame may cost (sceneQuality): the moving choices apply until the view rests, then it is drawn in full -->
 			<fieldset data-testid="{testid}-quality">
