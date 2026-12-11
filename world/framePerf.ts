@@ -48,6 +48,11 @@ export type ScenePerf = BurstPerf & {
 	bench: string | null;
 	/** the perf test's far move: how long its view took to settle, ms (null: it did not, or no such move) */
 	settleMs: number | null;
+	/** the point cloud as held when the burst ended: `<points> pts`, with `limited <n>` where its budget cut it,
+	 * `closed` before it opened, or its error; null with the layer off */
+	atlas: string | null;
+	/** where a perf test stood, `lat,lon` to a hundredth of a degree (the viewer asked for that run); null outside one */
+	at: string | null;
 };
 
 /** the nearest-rank percentile of sorted values */
