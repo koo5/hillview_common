@@ -46,6 +46,8 @@ export type ScenePerf = BurstPerf & {
 	software: boolean | null;
 	/** the perf test's run, set and move this burst was made by (sceneBench.benchTag); null outside one */
 	bench: string | null;
+	/** the perf test's far move: how long its view took to settle, ms (null: it did not, or no such move) */
+	settleMs: number | null;
 };
 
 /** the nearest-rank percentile of sorted values */

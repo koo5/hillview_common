@@ -50,7 +50,7 @@
 	import { layerProgress, type LoadProgress } from './loadProgress';
 	import { followChannels, layersSaid, readLayers, type NamesReach, type SceneLayers } from './sceneLayers';
 	import { BurstMeter, IDLE_MS, isSoftwareRenderer, perfLine, type ScenePerf } from './framePerf';
-	import { BENCH_MOVES, BENCH_SETS, BENCH_SETTLE_MS, BENCH_MOVE_SETTLE_MS, BENCH_TURN_DEG, BENCH_ZOOM_IN, BENCH_FOV_DEG, BENCH_EYE_M, BENCH_PITCH_DEG, benchSummary, benchTag, type BenchHost, type BenchMove,
+	import { BENCH_MOVES, BENCH_SETS, BENCH_SETTLE_MS, BENCH_MOVE_SETTLE_MS, BENCH_TURN_DEG, BENCH_ZOOM_IN, BENCH_FAR, BENCH_FAR_FOV_DEG, BENCH_FAR_SETTLE_MS, BENCH_FOV_DEG, BENCH_EYE_M, BENCH_PITCH_DEG, benchSummary, benchTag, type BenchHost, type BenchMove,
 		type BenchResult } from './sceneBench';
 	import { atlasStats, statsReporter, type SceneStats } from './sceneStats';
 	import WorldRequestPanel from './WorldRequestPanel.svelte';
@@ -932,6 +932,20 @@
 			}
 			return;
 		}
+		if (move.name === 'far') {
+			// face the summit (its bearing and pitch from here, the earth's curve in the frame), then narrow the view to the
+			// least, a frame apart; the settle is waited for by the run
+			if (!camera || !frame || !three) return;
+			const p = camera.position.toArray() as Vec3;
+			const t = frame.fromGeodetic(BENCH_FAR.lat, BENCH_FAR.lon, BENCH_FAR.h);
+			const look = headingOf([t[0] - p[0], t[1] - p[1], t[2] - p[2]], localAxes(frame, p));
+			onlook?.({ bearing: look.bearing, pitch: look.pitch });
+			await nextFrame();
+			await nextFrame();
+			zoom = BENCH_FAR_FOV_DEG;
+			await pause(move.ms);
+			return;
+		}
 		if (move.name === 'zoom') {
 			// in to BENCH_ZOOM_IN and back out, a step a frame: the terrain and the names follow the apparent distance
 			const t0 = performance.now();
@@ -995,7 +1009,16 @@
 					benchNow = benchTag(run, set.name, move.name, loading);
 					const burst = nextBurst(move.ms + 8000);
 					await makeMove(move, start);
-					results.push({ set: set.name, move: move.name, loading, perf: await burst });
+					const perf = await burst;
+					if (move.name === 'far') {
+						// the view there drawn in full: how long until the scene settles, reported with the move's burst
+						bench = { ...bench!, step: `${set.name}: ${BENCH_FAR.name}, settling` };
+						const s0 = performance.now();
+						await settledOrLate(BENCH_FAR_SETTLE_MS);
+						const settleMs = settled ? Math.round(performance.now() - s0) : null;
+						results.push({ set: set.name, move: move.name, loading, perf, settleMs });
+						if (perf) onperf?.({ ...perf, bench: benchTag(run, set.name, 'far-settle', loading), settleMs });
+					} else results.push({ set: set.name, move: move.name, loading, perf });
 					benchNow = null;
 					await backToStart(start);
 				}
@@ -1033,7 +1056,7 @@
 			perf = { ...burst, layers: layersSaid(layers), quality: qualitySaid(effectiveQuality(layers.quality, software), antialias),
 				dpr: basePixelRatio, viewport: `${window.innerWidth}x${window.innerHeight}`,
 				width: Math.floor(host.clientWidth * basePixelRatio),
-				height: Math.floor(host.clientHeight * basePixelRatio), software, bench: benchNow };
+				height: Math.floor(host.clientHeight * basePixelRatio), software, bench: benchNow, settleMs: null };
 			onperf?.(perf);
 			benchWaiter?.(perf);
 		}, observed);

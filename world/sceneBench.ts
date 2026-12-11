@@ -42,9 +42,16 @@ export const BENCH_SETS: BenchSet[] = [
 ];
 
 /** the moves made from the same place in every set: what a viewer does, each long enough for a burst */
-export type BenchMove = { name: 'turn' | 'fly' | 'rise' | 'zoom'; ms: number };
+export type BenchMove = { name: 'turn' | 'fly' | 'rise' | 'zoom' | 'far'; ms: number };
 export const BENCH_MOVES: BenchMove[] = [{ name: 'turn', ms: 2500 }, { name: 'fly', ms: 3000 }, { name: 'rise', ms: 1500 },
-	{ name: 'zoom', ms: 3000 }];
+	{ name: 'zoom', ms: 3000 }, { name: 'far', ms: 1000 }];
+/** the far move's mark: a summit seen from much of Bohemia, faced from wherever the run starts, at the narrowest view
+ * (a telephoto picture: the finest terrain and photo far off), then waited for until the scene settles there */
+export const BENCH_FAR = { name: 'Ještěd', lat: 50.7325, lon: 14.9846, h: 1012 } as const;
+/** the narrowest view (flight.scaledFov's floor) */
+export const BENCH_FAR_FOV_DEG = 0.1;
+/** how long the far view may take to settle before the run goes on without it */
+export const BENCH_FAR_SETTLE_MS = 120_000;
 /** how far a zoom move narrows the view, a factor on the field of view: in to it and back out, as a hand zooms to look */
 export const BENCH_ZOOM_IN = 4;
 /** how long a set may take to settle before its moves start anyway (a box drawing in software may never settle) */
@@ -63,7 +70,9 @@ export const BENCH_PITCH_DEG = -5;
 
 /** a move's report as the run collects it. `loading`: the scene had not settled when the move began (BENCH_SETTLE_MS
  * ran out): its frames carried the load too, so it is no measure of the set alone */
-export type BenchResult = { set: string; move: string; loading: boolean; perf: ScenePerf | null };
+export type BenchResult = { set: string; move: string; loading: boolean; perf: ScenePerf | null;
+	/** the far move: how long the view took to settle, ms; null if it did not within BENCH_FAR_SETTLE_MS */
+	settleMs?: number | null };
 
 /** the tag a report carries while a move runs (ScenePerf.bench): run, set, move */
 export function benchTag(run: string, set: string, move: string, loading: boolean): string {
@@ -78,6 +87,8 @@ export function benchSummary(results: readonly BenchResult[]): { set: string; ce
 		set,
 		cells: BENCH_MOVES.map((m) => {
 			const r = results.find((x) => x.set === set && x.move === m.name);
+			if (r?.settleMs !== undefined)
+				return r.settleMs === null ? `not settled in ${BENCH_FAR_SETTLE_MS / 1000} s` : `settled in ${(r.settleMs / 1000).toFixed(1)} s`;
 			const p = r?.perf;
 			return p ? `${p.frames} fr, ${Math.round(p.gapP50)}/${Math.round(p.gapP95)} ms${r!.loading ? ' *' : ''}` : '—';
 		})

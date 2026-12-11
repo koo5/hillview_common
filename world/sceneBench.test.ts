@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BENCH_FOV_DEG, BENCH_MOVES, BENCH_SETS, benchSummary, benchTag } from './sceneBench';
+import { BENCH_FAR_SETTLE_MS, BENCH_FOV_DEG, BENCH_MOVES, BENCH_SETS, benchSummary, benchTag } from './sceneBench';
 import { REF_VIEW } from './terrainTiles';
 import { defaultLayers } from './sceneLayers';
 import { initialQuality } from './sceneQuality';
@@ -44,7 +44,10 @@ describe('the perf test', () => {
 		const perf = { frames: 40, gapP50: 16.6, gapP95: 33.3 } as ScenePerf;
 		const rows = benchSummary([{ set: 'defaults', move: 'turn', loading: false, perf },
 			{ set: 'defaults', move: 'fly', loading: false, perf: null }, { set: 'defaults', move: 'rise', loading: true, perf }]);
-		expect(rows).toEqual([{ set: 'defaults', cells: ['40 fr, 17/33 ms', '—', '40 fr, 17/33 ms *', '—'] }]);
+		expect(rows).toEqual([{ set: 'defaults', cells: ['40 fr, 17/33 ms', '—', '40 fr, 17/33 ms *', '—', '—'] }]);
+		const far = benchSummary([{ set: 'd', move: 'far', loading: false, perf, settleMs: 12_340 },
+			{ set: 'e', move: 'far', loading: false, perf, settleMs: null }]);
+		expect(far.map((r) => r.cells.at(-1))).toEqual(['settled in 12.3 s', `not settled in ${BENCH_FAR_SETTLE_MS / 1000} s`]);
 		expect(rows[0].cells.length).toBe(BENCH_MOVES.length);
 	});
 });
