@@ -577,9 +577,16 @@
 			if (sent.length > MAX_SENT) sent.splice(0, sent.length - MAX_SENT);
 			onmove?.({ lat: la, lon: lo });
 		}
+		lookSent = look.bearing;
 		onlook?.(look);
 	}
 	const pairDelta = (a: Vec3, b: Vec3): [number, number] => [a[0] - b[0], a[1] - b[1]];
+	/** the bearing a flight last reported (null standing): the app's bearing coming back as it is an echo; another is a
+	 * turn made elsewhere (the map's arrow, its compass), which lands the flight */
+	let lookSent: number | null = null;
+	/** how far the app's bearing may differ from the flight's report and still be its echo, degrees */
+	const BEARING_ECHO_DEG = 0.5;
+	const turnedFrom = (a: number, b: number) => Math.abs((((a - b) % 360) + 540) % 360 - 180);
 	/** the flown camera's height over the ground under it now; where none is loaded, the last flight reported */
 	function flownOverGround(): number | null {
 		if (frame && camera && terrain) {
@@ -604,6 +611,7 @@
 		if (flyFrame) cancelAnimationFrame(flyFrame);
 		flyFrame = flyT = 0;
 		sent = [];
+		lookSent = null;
 		// a pull still held: standing again, it raises the eye (the fly loop had it till now)
 		if (stick && !stickFrame) { stickT = 0; stickFrame = requestAnimationFrame(rise); }
 		draw();
@@ -1060,6 +1068,8 @@
 			if (flying && landAtEye && moved) land(`the app moved to a point seen from the eye height, ${offText}`);
 			else if (off > echoTolerance())
 				land(`the map moved ${offText} (an echo is within ${echoTolerance().toFixed(1)} m)`, true);
+			else if (flying && lookSent !== null && turnedFrom(bearing, lookSent) > BEARING_ECHO_DEG)
+				land(`the map turned to ${bearing.toFixed(1)}°, ${turnedFrom(bearing, lookSent).toFixed(1)}° from the flight's heading`, true);
 			ensureFrame();
 		});
 		draw();
