@@ -109,7 +109,7 @@
 					{#if names}
 						<label><input type="checkbox" bind:checked={layers.names} data-testid="{testid}-names-toggle" /> place names</label>
 						{#if layers.names}
-							<label title="how far names are drawn: every kind's distance times this, or all the way to the horizon (as far as earth answers, 200 km): for still pictures, whatever it costs">
+							<label title="how far names are drawn: every kind's distance times this, or all the way to the horizon (as far as earth answers, 1000 km): for still pictures, whatever it costs">
 								reach
 								<select bind:value={layers.namesReach} data-testid="{testid}-names-reach">
 									{#each NAMES_REACH as r (r)}
