@@ -441,7 +441,7 @@
 	/** a frame's cost chosen anew (sceneQuality): the next frame draws by it (antialiasing is read at start only) */
 	$effect(() => {
 		const q = layers.quality;
-		void [q.deviceProfile, q.movingScale, q.namesCheckMs, q.terrainTiles, q.terrainFalloff, q.terrainCoarserMoving, q.photoDetail];
+		void [q.deviceProfile, q.movingScale, q.stillScale, q.namesCheckMs, q.terrainTiles, q.terrainFalloff, q.terrainCoarserMoving, q.photoDetail];
 		untrack(() => draw());
 	});
 
@@ -726,7 +726,7 @@
 		const moving = moved || restTimer !== 0;
 		// as chosen, capped on a box drawing in software unless the viewer chose otherwise (sceneQuality.SOFTWARE)
 		const q = effectiveQuality(layers.quality, software);
-		const ratio = moving ? basePixelRatio * q.movingScale : basePixelRatio;
+		const ratio = basePixelRatio * (moving ? q.movingScale : q.stillScale);
 		if (renderer.getPixelRatio() !== ratio) renderer.setPixelRatio(ratio);
 		if (moved) movedAt = t0;
 		const detailChanged = terrain?.setDetail(terrainTilesOf(q, moving), q.terrainFalloff, q.photoDetail) ?? false;

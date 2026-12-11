@@ -6,10 +6,12 @@
 export type Antialias = 'auto' | 'on' | 'off';
 
 export type SceneQuality = {
-	/** `auto`: on a box drawing in software, the scene caps what it spends (SOFTWARE); `chosen`: as chosen everywhere */
+	/** `auto`: on a box drawing in software, the scene draws at the lowest level (SOFTWARE); `chosen`: as chosen */
 	deviceProfile: 'auto' | 'chosen';
 	/** the resolution while the view moves, as a fraction of the full; 1 keeps it */
 	movingScale: number;
+	/** the resolution at rest, as a fraction of the full: what a box drawing in software spends most of a frame on */
+	stillScale: number;
 	/** smoothed edges; `auto` is off where the frame is drawn in software. Read when the scene starts */
 	antialias: Antialias;
 	/** how often at most the place names are checked against the scene (which the hills hide), ms; 0 every frame.
@@ -33,9 +35,10 @@ export type SceneQuality = {
 
 /** the choices offered */
 export const QUALITY = {
-	movingScale: [1, 0.75, 0.5, 0.35],
+	movingScale: [1, 0.75, 0.5, 0.35, 0.25],
+	stillScale: [1, 0.75, 0.5],
 	namesCheckMs: [0, 200, 1000, 5000, 10000],
-	terrainTiles: [1, 0.75, 0.5, 0.35],
+	terrainTiles: [1, 0.75, 0.5, 0.35, 0.25],
 	terrainFalloff: [0, 0.5, 1, 1.5],
 	photoDetail: [1, 0.5, 0.25]
 } as const;
@@ -45,23 +48,53 @@ export const QUALITY = {
  * frames came 240 ms apart against 527 with every tile, a drag turn drew 90 frames against 3, and the view settled as
  * soon (10.1 s against 9.1); at rest it is every tile again */
 export function initialQuality(): SceneQuality {
-	return { deviceProfile: 'auto', movingScale: 0.75, antialias: 'auto', namesCheckMs: 1000, terrainTiles: 1,
-		terrainFalloff: 0, terrainCoarserMoving: true, photoDetail: 1, solidBuildings: false };
+	return { deviceProfile: 'auto', antialias: 'auto', terrainFalloff: 0, solidBuildings: false, ...QUALITY_LEVELS.medium };
+}
+
+/** the detail choices a level sets; the rest (antialiasing, read at start; where the terrain's detail goes, which costs
+ * the same; how buildings look) stay as chosen, and which layers are on is the layer checkboxes' (the operator 12-11) */
+export type LevelChoices = Pick<SceneQuality, 'movingScale' | 'stillScale' | 'namesCheckMs' | 'terrainTiles' |
+	'terrainCoarserMoving' | 'photoDetail'>;
+
+/**
+ * THE QUALITY SLIDER'S LEVELS, lowest first: each sets every detail choice at once. Lowest is what a box drawing in
+ * software gets under `auto`: there the frame's cost is its pixels and triangles (ea31: render() took under 5 ms of a
+ * 500 ms frame in SwiftShader), so it draws fewer of both, at rest too.
+ */
+export const QUALITY_LEVELS = {
+	lowest: { movingScale: 0.25, stillScale: 0.5, namesCheckMs: 5000, terrainTiles: 0.25, terrainCoarserMoving: true,
+		photoDetail: 0.25 },
+	low: { movingScale: 0.35, stillScale: 0.75, namesCheckMs: 1000, terrainTiles: 0.5, terrainCoarserMoving: true,
+		photoDetail: 0.5 },
+	medium: { movingScale: 0.75, stillScale: 1, namesCheckMs: 1000, terrainTiles: 1, terrainCoarserMoving: true,
+		photoDetail: 1 },
+	high: { movingScale: 1, stillScale: 1, namesCheckMs: 200, terrainTiles: 1, terrainCoarserMoving: true, photoDetail: 1 },
+	highest: { movingScale: 1, stillScale: 1, namesCheckMs: 0, terrainTiles: 1, terrainCoarserMoving: false, photoDetail: 1 }
+} as const satisfies Record<string, LevelChoices>;
+export type QualityLevel = keyof typeof QUALITY_LEVELS;
+export const LEVEL_NAMES = Object.keys(QUALITY_LEVELS) as QualityLevel[];
+
+/** the level whose choices these are, or null (chosen one by one: custom) */
+export function levelOf(q: SceneQuality): QualityLevel | null {
+	return LEVEL_NAMES.find((name) => Object.entries(QUALITY_LEVELS[name]).every(([k, v]) => q[k as keyof SceneQuality] === v))
+		?? null;
+}
+
+/** the choices at a level, the rest kept; chosen by hand, so `auto` no longer overrides it on a box without a GPU */
+export function atLevel(q: SceneQuality, name: QualityLevel): SceneQuality {
+	return { ...q, ...QUALITY_LEVELS[name], deviceProfile: 'chosen' };
 }
 
 /**
- * WHAT A BOX DRAWING IN SOFTWARE IS HELD TO under `auto` (ea31, measured 12-09 in SwiftShader at Brandýs): the atlas
- * at 256 MiB drew 4.6 M points with frames 3.7 s apart, at 32 MiB 0.79 s; half the resolution while moving cut a
- * frame by about a quarter against 0.75; half the terrain tiles drew 396k triangles where all drew 726k, frames 243 ms
- * apart against 507. Each is a cap: a viewer who chose less keeps it.
+ * WHAT A BOX DRAWING IN SOFTWARE GETS under `auto` (ea31, measured 12-09 in SwiftShader at Brandýs): the lowest level,
+ * and the atlas's draw budget capped (at 256 MiB it drew 4.6 M points with frames 3.7 s apart, at 32 MiB 0.79 s).
  */
-export const SOFTWARE = { drawMiB: 32, movingScale: 0.5, terrainTiles: 0.5 } as const;
+export const SOFTWARE = { drawMiB: 32, level: 'lowest' } as const satisfies { drawMiB: number; level: QualityLevel };
 
-/** the choices as they apply on this box: under `auto`, capped where the frame is drawn in software */
+/** the choices as they apply on this box: under `auto`, the software level where the frame is drawn in software */
 export function effectiveQuality(q: SceneQuality, software: boolean | null): SceneQuality {
 	if (q.deviceProfile !== 'auto' || software !== true) return q;
-	return { ...q, movingScale: Math.min(q.movingScale, SOFTWARE.movingScale),
-		terrainTiles: Math.min(q.terrainTiles, SOFTWARE.terrainTiles) };
+	return { ...q, ...QUALITY_LEVELS[SOFTWARE.level] };
 }
 
 /** the atlas's draw budget as it applies on this box (the held one is never capped: it costs the page, not the GPU) */
@@ -79,6 +112,7 @@ export function readQuality(saved: unknown): SceneQuality {
 	return {
 		deviceProfile: v.deviceProfile === 'auto' || v.deviceProfile === 'chosen' ? v.deviceProfile : d.deviceProfile,
 		movingScale: among(QUALITY.movingScale, v.movingScale, d.movingScale),
+		stillScale: among(QUALITY.stillScale, v.stillScale, d.stillScale),
 		antialias: v.antialias === 'on' || v.antialias === 'off' || v.antialias === 'auto' ? v.antialias : d.antialias,
 		namesCheckMs: among(QUALITY.namesCheckMs, v.namesCheckMs, d.namesCheckMs),
 		terrainTiles: among(QUALITY.terrainTiles, v.terrainTiles, d.terrainTiles),
@@ -108,7 +142,7 @@ export function namesCheckDue(q: SceneQuality, now: number, checkedAt: number, m
 
 /** the choices as drawn, short (a perf report's) */
 export function qualitySaid(q: SceneQuality, antialias: boolean): string {
-	return [`profile-${q.deviceProfile}`, `move${q.movingScale}`, antialias ? 'aa' : 'no-aa', `names${q.namesCheckMs}ms`,
+	return [`profile-${q.deviceProfile}`, `move${q.movingScale}`, `still${q.stillScale}`, antialias ? 'aa' : 'no-aa', `names${q.namesCheckMs}ms`,
 		`tiles${q.terrainTiles}${q.terrainCoarserMoving ? '-coarser-moving' : ''}`, `falloff${q.terrainFalloff}`,
 		`photo${q.photoDetail}`,
 		q.solidBuildings ? 'solid-buildings' : 'clear-buildings'].join('+');

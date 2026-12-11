@@ -6,7 +6,7 @@
  * run, set and move. The viewer's own choices come back at the end. This module holds what is pure: the sets, the
  * moves and the summary; the scene drives them (WorldScene).
  */
-import { initialQuality } from './sceneQuality';
+import { atLevel, initialQuality } from './sceneQuality';
 import { REF_VIEW } from './terrainTiles';
 import type { SceneLayers } from './sceneLayers';
 import type { ScenePerf } from './framePerf';
@@ -17,7 +17,7 @@ export type BenchHost = { mapHidden: boolean };
 export type BenchSet = { name: string; apply: (l: SceneLayers) => void; host?: BenchHost };
 
 /** before ea31's choices, as far as a running scene can be set back (antialiasing is read at start only) */
-const BEFORE = { movingScale: 1, namesCheckMs: 0, terrainTiles: 1, terrainFalloff: 0, terrainCoarserMoving: false,
+const BEFORE = { movingScale: 1, stillScale: 1, namesCheckMs: 0, terrainTiles: 1, terrainFalloff: 0, terrainCoarserMoving: false,
 	photoDetail: 1, solidBuildings: false };
 
 export const BENCH_SETS: BenchSet[] = [
@@ -25,6 +25,7 @@ export const BENCH_SETS: BenchSet[] = [
 	{ name: 'before ea31', apply: (l) => { l.quality = { ...l.quality, ...BEFORE, deviceProfile: 'chosen' }; } },
 	{ name: 'defaults', apply: (l) => { l.quality = initialQuality(); } },
 	{ name: 'defaults, half the tiles', apply: (l) => { l.quality = { ...initialQuality(), terrainTiles: 0.5 }; } },
+	{ name: 'lowest level', apply: (l) => { l.quality = atLevel(initialQuality(), 'lowest'); } },
 	{ name: 'defaults, half resolution moving', apply: (l) => { l.quality = { ...initialQuality(), movingScale: 0.5 }; } },
 	{ name: 'defaults, no names', apply: (l) => { l.quality = initialQuality(); l.names = false; } },
 	{ name: 'defaults, no OSM', apply: (l) => {
