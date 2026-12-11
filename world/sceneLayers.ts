@@ -69,16 +69,6 @@ export function followChannels(atlas: string | null, channels: readonly string[]
 	return atlas === null || channels.includes(atlas) ? atlas : (channels[0] ?? null);
 }
 
-/**
- * What the ground is built from: the terrain model's tiles and, when chosen, the aerial photo. The terrain's
- * visibility is not read: hiding it only stops its drawing, where building the ground again would read every
- * terrain tile again and leave the camera, the readout and OSM without heights until they are back. So the photo
- * stays loaded while the terrain is hidden; it is neither drawn nor credited then.
- */
-export function groundSources(layers: Pick<SceneLayers, 'ortho'>, urls: { tileUrl: string; orthoUrl?: string } | null):
-	{ tileUrl?: string; orthoUrl?: string } {
-	return { tileUrl: urls?.tileUrl, orthoUrl: layers.ortho ? urls?.orthoUrl : undefined };
-}
 
 export function readLayers(saved: string | null, channels: readonly string[]): SceneLayers {
 	const d = defaultLayers(channels);

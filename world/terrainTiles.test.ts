@@ -244,6 +244,27 @@ describe('terrain tiles', () => {
 		// ahead and in: wants one. Behind the camera: off screen. No mesh (no heights there), or not in yet: none asked
 		expect(make('http://o/{z}/{x}/{y}').stats).toMatchObject({ wanted: 4, orthoWanted: 1, ortho: 0, noOrtho: 0 });
 		expect(make().stats.orthoWanted).toBe(0);
+		// the photo switched off: none wanted, so the ground settles without them
+		const off = make('http://o/{z}/{x}/{y}');
+		off.setOrtho(false);
+		expect(off.stats.orthoWanted).toBe(0);
+	});
+
+	it('the photo off and on again: the same ground, its loaded photo taken off and put back, nothing read again', () => {
+		const tt = new TerrainTiles(THREE, { tileUrl: 'http://e/{z}/{x}/{y}', orthoUrl: 'http://o/{z}/{x}/{y}', frame,
+			requests: new WorldRequests(), globe: false });
+		const mesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial());
+		const tex = new THREE.Texture();
+		drapeOrtho(mesh, tex);
+		const t = { key: '13/1/1', z: 13, x: 1, y: 1, state: 'ready', mesh, tex, ortho: 'ready' };
+		(tt as unknown as { tiles: Map<string, object> }).tiles.set(t.key, t);
+		const mat = mesh.material as THREE.MeshBasicMaterial;
+		tt.setOrtho(false);
+		expect(mat.map).toBeNull();
+		expect(t.tex).toBe(tex);
+		tt.setOrtho(true);
+		expect(mat.map).toBe(tex);
+		expect((tt as unknown as { tiles: Map<string, object> }).tiles.get(t.key)).toBe(t);
 	});
 
 	it('a re-layout carries a built tile: its vertices land where the same tile built in the new frame has them', () => {
