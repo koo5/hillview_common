@@ -21,7 +21,7 @@ type PoolItem = {
 /** the radius the pool asks for names round the camera, as the bench always has, metres */
 export const NAMES_POOL_M = 120_000;
 /** the widest radius earth answers (earth names.py MAX_RADIUS_M): a wider reach is asked of it, not of the pool */
-export const NAMES_RADIUS_LIMIT_M = 200_000;
+export const NAMES_RADIUS_LIMIT_M = 1_000_000;
 
 type PoolOptions = {
 	requests?: WorldRequests;
