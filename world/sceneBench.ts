@@ -20,21 +20,25 @@ export type BenchSet = { name: string; apply: (l: SceneLayers) => void; host?: B
 const BEFORE = { movingScale: 1, stillScale: 1, namesCheckMs: 0, terrainTiles: 1, terrainFalloff: 0, terrainCoarserMoving: false,
 	photoDetail: 1, solidBuildings: false };
 
+/** the defaults as chosen: under auto, a box without a GPU would draw every set at its own level (SOFTWARE), and the
+ * sets would measure one thing */
+const chosenDefaults = () => ({ ...initialQuality(), deviceProfile: 'chosen' as const });
+
 export const BENCH_SETS: BenchSet[] = [
 	{ name: 'as chosen', apply: () => {} },
 	{ name: 'before ea31', apply: (l) => { l.quality = { ...l.quality, ...BEFORE, deviceProfile: 'chosen' }; } },
-	{ name: 'defaults', apply: (l) => { l.quality = initialQuality(); } },
-	{ name: 'defaults, half the tiles', apply: (l) => { l.quality = { ...initialQuality(), terrainTiles: 0.5 }; } },
-	{ name: 'lowest level', apply: (l) => { l.quality = atLevel(initialQuality(), 'lowest'); } },
-	{ name: 'defaults, half resolution moving', apply: (l) => { l.quality = { ...initialQuality(), movingScale: 0.5 }; } },
-	{ name: 'defaults, no names', apply: (l) => { l.quality = initialQuality(); l.names = false; } },
+	{ name: 'defaults', apply: (l) => { l.quality = chosenDefaults(); } },
+	{ name: 'defaults, half the tiles', apply: (l) => { l.quality = { ...chosenDefaults(), terrainTiles: 0.5 }; } },
+	{ name: 'lowest level', apply: (l) => { l.quality = atLevel(chosenDefaults(), 'lowest'); } },
+	{ name: 'defaults, half resolution moving', apply: (l) => { l.quality = { ...chosenDefaults(), movingScale: 0.5 }; } },
+	{ name: 'defaults, no names', apply: (l) => { l.quality = chosenDefaults(); l.names = false; } },
 	{ name: 'defaults, no OSM', apply: (l) => {
-		l.quality = initialQuality();
+		l.quality = chosenDefaults();
 		l.osmBuildings = l.osmRoads = l.osmWalls = l.osmWater = false;
 	} },
-	{ name: 'defaults, points drawn 32 MiB', apply: (l) => { l.quality = initialQuality(); l.atlasMiB = 32; } },
+	{ name: 'defaults, points drawn 32 MiB', apply: (l) => { l.quality = chosenDefaults(); l.atlasMiB = 32; } },
 	// the page's own work while the view moves: the same scene with the map left out of the loop
-	{ name: 'defaults, map hidden', apply: (l) => { l.quality = initialQuality(); }, host: { mapHidden: true } }
+	{ name: 'defaults, map hidden', apply: (l) => { l.quality = chosenDefaults(); }, host: { mapHidden: true } }
 ];
 
 /** the moves made from the same place in every set: what a viewer does, each long enough for a burst */

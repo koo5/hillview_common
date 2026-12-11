@@ -29,6 +29,8 @@ export type SceneQuality = {
 	terrainCoarserMoving: boolean;
 	/** the aerial photo's detail: 1 as the screen needs it, 0.5 a zoom coarser, 0.25 two */
 	photoDetail: number;
+	/** the most of the atlas drawn, MiB, whatever its own budget; 0 no cap */
+	pointsCapMiB: number;
 	/** OSM buildings' walls drawn solid, not see-through */
 	solidBuildings: boolean;
 };
@@ -40,7 +42,8 @@ export const QUALITY = {
 	namesCheckMs: [0, 200, 1000, 5000, 10000],
 	terrainTiles: [1, 0.75, 0.5, 0.35, 0.25],
 	terrainFalloff: [0, 0.5, 1, 1.5],
-	photoDetail: [1, 0.5, 0.25]
+	photoDetail: [1, 0.5, 0.25],
+	pointsCapMiB: [0, 128, 64, 32, 16]
 } as const;
 
 /** Every tile and no falloff at rest, as the scene drew before ea31: the measured lever is the tiles, and a viewer or the
@@ -54,7 +57,7 @@ export function initialQuality(): SceneQuality {
 /** the detail choices a level sets; the rest (smooth edges; where the terrain's detail goes, which costs the same; how
  * buildings look) stay as chosen, and which layers are on is the layer checkboxes' (the operator 12-11) */
 export type LevelChoices = Pick<SceneQuality, 'movingScale' | 'stillScale' | 'namesCheckMs' | 'terrainTiles' |
-	'terrainCoarserMoving' | 'photoDetail'>;
+	'terrainCoarserMoving' | 'photoDetail' | 'pointsCapMiB'>;
 
 /**
  * THE QUALITY SLIDER'S LEVELS, lowest first: each sets every detail choice at once. Lowest is what a box drawing in
@@ -63,13 +66,15 @@ export type LevelChoices = Pick<SceneQuality, 'movingScale' | 'stillScale' | 'na
  */
 export const QUALITY_LEVELS = {
 	lowest: { movingScale: 0.25, stillScale: 0.5, namesCheckMs: 5000, terrainTiles: 0.25, terrainCoarserMoving: true,
-		photoDetail: 0.25 },
+		photoDetail: 0.25, pointsCapMiB: 32 },
 	low: { movingScale: 0.35, stillScale: 0.75, namesCheckMs: 1000, terrainTiles: 0.5, terrainCoarserMoving: true,
-		photoDetail: 0.5 },
+		photoDetail: 0.5, pointsCapMiB: 64 },
 	medium: { movingScale: 0.75, stillScale: 1, namesCheckMs: 1000, terrainTiles: 1, terrainCoarserMoving: true,
-		photoDetail: 1 },
-	high: { movingScale: 1, stillScale: 1, namesCheckMs: 200, terrainTiles: 1, terrainCoarserMoving: true, photoDetail: 1 },
-	highest: { movingScale: 1, stillScale: 1, namesCheckMs: 0, terrainTiles: 1, terrainCoarserMoving: false, photoDetail: 1 }
+		photoDetail: 1, pointsCapMiB: 0 },
+	high: { movingScale: 1, stillScale: 1, namesCheckMs: 200, terrainTiles: 1, terrainCoarserMoving: true, photoDetail: 1,
+		pointsCapMiB: 0 },
+	highest: { movingScale: 1, stillScale: 1, namesCheckMs: 0, terrainTiles: 1, terrainCoarserMoving: false, photoDetail: 1,
+		pointsCapMiB: 0 }
 } as const satisfies Record<string, LevelChoices>;
 export type QualityLevel = keyof typeof QUALITY_LEVELS;
 export const LEVEL_NAMES = Object.keys(QUALITY_LEVELS) as QualityLevel[];
@@ -86,10 +91,10 @@ export function atLevel(q: SceneQuality, name: QualityLevel): SceneQuality {
 }
 
 /**
- * WHAT A BOX DRAWING IN SOFTWARE GETS under `auto` (ea31, measured 12-09 in SwiftShader at Brandýs): the lowest level,
- * and the atlas's draw budget capped (at 256 MiB it drew 4.6 M points with frames 3.7 s apart, at 32 MiB 0.79 s).
+ * WHAT A BOX DRAWING IN SOFTWARE GETS under `auto`: the lowest level, its points capped with the rest (ea31, measured
+ * 12-09 in SwiftShader at Brandýs: the atlas at 256 MiB drew 4.6 M points with frames 3.7 s apart, at 32 MiB 0.79 s).
  */
-export const SOFTWARE = { drawMiB: 32, level: 'lowest' } as const satisfies { drawMiB: number; level: QualityLevel };
+export const SOFTWARE = { level: 'lowest' } as const satisfies { level: QualityLevel };
 
 /** the choices as they apply on this box: under `auto`, the software level where the frame is drawn in software */
 export function effectiveQuality(q: SceneQuality, software: boolean | null): SceneQuality {
@@ -97,9 +102,11 @@ export function effectiveQuality(q: SceneQuality, software: boolean | null): Sce
 	return { ...q, ...QUALITY_LEVELS[SOFTWARE.level] };
 }
 
-/** the atlas's draw budget as it applies on this box (the held one is never capped: it costs the page, not the GPU) */
+/** the atlas's draw budget as it applies on this box: its own, under the quality's cap (the held one is never capped:
+ * it costs the page, not the GPU) */
 export function effectiveDrawMiB(chosen: number, q: SceneQuality, software: boolean | null): number {
-	return q.deviceProfile === 'auto' && software === true ? Math.min(chosen, SOFTWARE.drawMiB) : chosen;
+	const cap = effectiveQuality(q, software).pointsCapMiB;
+	return cap > 0 ? Math.min(chosen, cap) : chosen;
 }
 
 const among = (list: readonly number[], v: unknown, d: number) => (list as readonly unknown[]).includes(v) ? (v as number) : d;
@@ -119,6 +126,7 @@ export function readQuality(saved: unknown): SceneQuality {
 		terrainFalloff: among(QUALITY.terrainFalloff, v.terrainFalloff, d.terrainFalloff),
 		terrainCoarserMoving: bool(v.terrainCoarserMoving, d.terrainCoarserMoving),
 		photoDetail: among(QUALITY.photoDetail, v.photoDetail, d.photoDetail),
+		pointsCapMiB: among(QUALITY.pointsCapMiB, v.pointsCapMiB, d.pointsCapMiB),
 		solidBuildings: bool(v.solidBuildings, d.solidBuildings)
 	};
 }
@@ -144,6 +152,6 @@ export function namesCheckDue(q: SceneQuality, now: number, checkedAt: number, m
 export function qualitySaid(q: SceneQuality, antialias: boolean): string {
 	return [`profile-${q.deviceProfile}`, `move${q.movingScale}`, `still${q.stillScale}`, antialias ? 'aa' : 'no-aa', `names${q.namesCheckMs}ms`,
 		`tiles${q.terrainTiles}${q.terrainCoarserMoving ? '-coarser-moving' : ''}`, `falloff${q.terrainFalloff}`,
-		`photo${q.photoDetail}`,
+		`photo${q.photoDetail}`, `points${q.pointsCapMiB || 'all'}`,
 		q.solidBuildings ? 'solid-buildings' : 'clear-buildings'].join('+');
 }

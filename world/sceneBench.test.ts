@@ -15,8 +15,8 @@ describe('the perf test', () => {
 			said.add(JSON.stringify([copy, s.host ?? null]));
 		}
 		expect(own).toEqual(defaultLayers(['prod']));
-		// 'as chosen' and 'defaults' coincide for a viewer on the defaults; every other set differs
-		expect(said.size).toBe(BENCH_SETS.length - 1);
+		// every set differs from the others, 'as chosen' (auto) from 'defaults' (chosen) too
+		expect(said.size).toBe(BENCH_SETS.length);
 	});
 
 	it('the sets measure the levers: before, half the tiles, half the resolution, no names, no OSM, fewer points', () => {
@@ -31,7 +31,7 @@ describe('the perf test', () => {
 		expect(apply('defaults, no names').names).toBe(false);
 		expect(apply('defaults, no OSM')).toMatchObject({ osmBuildings: false, osmRoads: false, osmWalls: false, osmWater: false });
 		expect(apply('defaults, points drawn 32 MiB').atlasMiB).toBe(32);
-		expect(apply('defaults').quality).toEqual(initialQuality());
+		expect(apply('defaults').quality).toEqual({ ...initialQuality(), deviceProfile: 'chosen' });
 	});
 
 	it('measures at the reference view the terrain is reckoned for, whatever the viewer zoomed to', () => {

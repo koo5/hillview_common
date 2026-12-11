@@ -10,10 +10,12 @@ describe('scene quality', () => {
 		expect(levelOf(effectiveQuality(q, true))).toBe(SOFTWARE.level);
 		expect(effectiveQuality({ ...q, solidBuildings: true }, true).solidBuildings).toBe(true);
 		expect(effectiveQuality({ ...q, deviceProfile: 'chosen' }, true)).toMatchObject({ movingScale: 1, terrainTiles: 1 });
-		expect(effectiveDrawMiB(256, q, true)).toBe(SOFTWARE.drawMiB);
+		expect(effectiveDrawMiB(256, q, true)).toBe(QUALITY_LEVELS[SOFTWARE.level].pointsCapMiB);
 		expect(effectiveDrawMiB(16, q, true)).toBe(16);
 		expect(effectiveDrawMiB(256, q, false)).toBe(256);
 		expect(effectiveDrawMiB(256, { ...q, deviceProfile: 'chosen' }, true)).toBe(256);
+		// the lowest level chosen by hand caps the points as auto does there
+		expect(effectiveDrawMiB(256, atLevel(q, 'lowest'), false)).toBe(QUALITY_LEVELS.lowest.pointsCapMiB);
 	});
 
 	it('reads a kept choice field by field: one not offered is the default, the rest stay', () => {
@@ -24,6 +26,7 @@ describe('scene quality', () => {
 			namesCheckMs: other(QUALITY.namesCheckMs, d.namesCheckMs), terrainTiles: other(QUALITY.terrainTiles, d.terrainTiles),
 			terrainFalloff: other(QUALITY.terrainFalloff, d.terrainFalloff),
 			terrainCoarserMoving: !d.terrainCoarserMoving, photoDetail: other(QUALITY.photoDetail, d.photoDetail),
+			pointsCapMiB: other(QUALITY.pointsCapMiB, d.pointsCapMiB),
 			solidBuildings: !d.solidBuildings };
 		expect(readQuality(chosen)).toEqual(chosen);
 		expect(readQuality({ ...chosen, movingScale: 0.6, antialias: 'sometimes', namesCheckMs: 300, terrainFalloff: '1' }))
@@ -61,9 +64,9 @@ describe('scene quality', () => {
 	it('says the choices as drawn', () => {
 		const q = { deviceProfile: 'auto' as const, movingScale: 0.5, stillScale: 0.75, antialias: 'auto' as const,
 			namesCheckMs: 200, terrainTiles: 0.5, terrainFalloff: 1.5, terrainCoarserMoving: true, photoDetail: 0.5,
-			solidBuildings: true };
-		expect(qualitySaid(q, false))
-			.toBe('profile-auto+move0.5+still0.75+no-aa+names200ms+tiles0.5-coarser-moving+falloff1.5+photo0.5+solid-buildings');
+			pointsCapMiB: 32, solidBuildings: true };
+		expect(qualitySaid(q, false)).toBe(
+			'profile-auto+move0.5+still0.75+no-aa+names200ms+tiles0.5-coarser-moving+falloff1.5+photo0.5+points32+solid-buildings');
 	});
 
 	it('a level sets every detail choice to one it offers, keeps the rest, and is chosen by hand', () => {
@@ -81,7 +84,8 @@ describe('scene quality', () => {
 	it('levels go from lowest to highest: no choice spends less at a higher level', () => {
 		const spend = (name: (typeof LEVEL_NAMES)[number]) => {
 			const l = QUALITY_LEVELS[name];
-			return [l.movingScale, l.stillScale, -l.namesCheckMs, l.terrainTiles, l.terrainCoarserMoving ? 0 : 1, l.photoDetail];
+			return [l.movingScale, l.stillScale, -l.namesCheckMs, l.terrainTiles, l.terrainCoarserMoving ? 0 : 1, l.photoDetail,
+				l.pointsCapMiB || Infinity];
 		};
 		for (let i = 1; i < LEVEL_NAMES.length; i++)
 			spend(LEVEL_NAMES[i]).forEach((v, k) => expect(v).toBeGreaterThanOrEqual(spend(LEVEL_NAMES[i - 1])[k]));
