@@ -221,7 +221,7 @@
 						</select>
 					</label>
 				{/if}
-				<label title="smooth edges; auto leaves them off where the browser draws without a GPU. Applies when the 3D view opens">
+				<label title="smooth edges; auto leaves them off where the browser draws without a GPU">
 					smooth edges
 					<select bind:value={layers.quality.antialias} data-testid="{testid}-quality-antialias">
 						<option value="auto">auto</option>

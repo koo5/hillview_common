@@ -44,7 +44,7 @@ describe('the perf test', () => {
 		const perf = { frames: 40, gapP50: 16.6, gapP95: 33.3 } as ScenePerf;
 		const rows = benchSummary([{ set: 'defaults', move: 'turn', loading: false, perf },
 			{ set: 'defaults', move: 'fly', loading: false, perf: null }, { set: 'defaults', move: 'rise', loading: true, perf }]);
-		expect(rows).toEqual([{ set: 'defaults', cells: ['40 fr, 17/33 ms', '—', '40 fr, 17/33 ms *'] }]);
+		expect(rows).toEqual([{ set: 'defaults', cells: ['40 fr, 17/33 ms', '—', '40 fr, 17/33 ms *', '—'] }]);
 		expect(rows[0].cells.length).toBe(BENCH_MOVES.length);
 	});
 });
