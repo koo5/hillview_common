@@ -894,6 +894,8 @@
 	let benchNow: string | null = null;
 	let benchWaiter: ((perf: ScenePerf | null) => void) | null = null;
 	let benchCancel = false;
+	/** when the far move narrowed the view: its settle is timed from then */
+	let farZoomedAt = 0;
 	const nextFrame = () => new Promise<number>((r) => requestAnimationFrame(r));
 	const pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
@@ -943,6 +945,7 @@
 			await nextFrame();
 			await nextFrame();
 			zoom = BENCH_FAR_FOV_DEG;
+			farZoomedAt = performance.now();
 			await pause(move.ms);
 			return;
 		}
@@ -1013,9 +1016,9 @@
 					if (move.name === 'far') {
 						// the view there drawn in full: how long until the scene settles, reported with the move's burst
 						bench = { ...bench!, step: `${set.name}: ${BENCH_FAR.name}, settling` };
-						const s0 = performance.now();
+						// timed from the zoom, not from the burst's report, which comes up to seconds later
 						await settledOrLate(BENCH_FAR_SETTLE_MS);
-						const settleMs = settled ? Math.round(performance.now() - s0) : null;
+						const settleMs = settled ? Math.round(performance.now() - farZoomedAt) : null;
 						results.push({ set: set.name, move: move.name, loading, perf, settleMs });
 						if (perf) onperf?.({ ...perf, bench: benchTag(run, set.name, 'far-settle', loading), settleMs });
 					} else results.push({ set: set.name, move: move.name, loading, perf });
