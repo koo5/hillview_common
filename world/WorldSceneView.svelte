@@ -747,7 +747,7 @@
 		const pose = [...cam, ...camera.quaternion.toArray(), camera.fov].join();
 		const moved = drawnPose !== '' && pose !== drawnPose;
 		const moving = moved || restTimer !== 0;
-		// as chosen, capped on a box drawing in software unless the viewer chose otherwise (sceneQuality.SOFTWARE)
+		// as chosen; under auto, the software level on a box drawing in software (sceneQuality.SOFTWARE)
 		const q = effectiveQuality(layers.quality, software);
 		const ratio = basePixelRatio * (moving ? q.movingScale : q.stillScale);
 		if (renderer.getPixelRatio() !== ratio) renderer.setPixelRatio(ratio);
@@ -1288,7 +1288,7 @@
 	// a new budget opens the atlas again too: the residency's budget is fixed when it is made (WorldResidency)
 	$effect(() => {
 		const ch = layers.atlas;
-		// the draw budget as it applies here (software: capped under auto); the held one as chosen
+		// the draw budget as it applies here (under the quality's cap); the held one as chosen
 		const drawMiB = effectiveDrawMiB(layers.atlasMiB, layers.quality, software), heldMiB = layers.atlasHeldMiB;
 		if (sceneUp && atlasUrl) untrack(() => void switchAtlas(atlasUrl, ch, drawMiB, heldMiB));
 	});

@@ -8,7 +8,7 @@
 	import { FLY_LAYOUTS, MIN_FLY_MPS, MAX_FLY_MPS } from './flight';
 	import { WORLD_POINT_BUDGETS } from './worldPointBudget';
 	import { POINT_SIZING } from './pointSizing';
-	import { LEVEL_NAMES, QUALITY, SOFTWARE, atLevel, effectiveQuality, levelOf } from './sceneQuality';
+	import { LEVEL_NAMES, QUALITY, atLevel, effectiveQuality, levelOf } from './sceneQuality';
 	import HeightStick from './HeightStick.svelte';
 
 	let { layers = $bindable(), onstick, onshare, flySpeed, onflyspeed, zoomKeys, ground, ortho, models, authoredModels, osm, names, atlas, testid, software, onbench }: {
@@ -41,8 +41,9 @@
 	} = $props();
 
 	let open = $state(false);
-	/** the draw budget capped here (sceneQuality.effectiveDrawMiB) */
-	const capped = $derived(software === true && layers.quality.deviceProfile === 'auto' && layers.atlasMiB > SOFTWARE.drawMiB);
+	/** the draw budget capped by the quality here (sceneQuality.effectiveDrawMiB) */
+	const pointsCap = $derived(effectiveQuality(layers.quality, software).pointsCapMiB);
+	const capped = $derived(pointsCap > 0 && layers.atlasMiB > pointsCap);
 	let root = $state<HTMLDivElement>();
 	let sharing = $state(false);
 	let shareStatus = $state('');
@@ -166,6 +167,14 @@
 					</select>
 					{#if software}<span class="note" data-testid="{testid}-quality-software">this browser draws without a GPU</span>{/if}
 				</label>
+				<label title="the most of the point clouds drawn, whatever their own budget: fewer points, cheaper frames">
+					points at most
+					<select bind:value={layers.quality.pointsCapMiB} data-testid="{testid}-quality-points-cap">
+						{#each QUALITY.pointsCapMiB as m (m)}
+							<option value={m}>{m === 0 ? 'as budgeted' : `${m} MiB`}</option>
+						{/each}
+					</select>
+				</label>
 				<label title="drawn at this share of the resolution once the view rests: below full, a box without a GPU settles much sooner">
 					at rest
 					<select bind:value={layers.quality.stillScale} data-testid="{testid}-quality-still-scale">
@@ -252,7 +261,7 @@
 									<option value={mib}>{mib} MiB</option>
 								{/each}
 							</select>
-							{#if capped}<span class="note" data-testid="{testid}-atlas-budget-capped">{SOFTWARE.drawMiB} MiB here (no GPU)</span>{/if}
+							{#if capped}<span class="note" data-testid="{testid}-atlas-budget-capped">{pointsCap} MiB at this quality</span>{/if}
 						</label>
 						<label title="the points the page keeps once read, drawn or not: turning back draws them again without reading them. Costs memory, not frame time">
 							kept
