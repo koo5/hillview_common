@@ -45,7 +45,10 @@ export const BENCH_SETS: BenchSet[] = [
 export type BenchMove = { name: 'turn' | 'fly' | 'rise' | 'zoom' | 'far'; ms: number };
 export const BENCH_MOVES: BenchMove[] = [{ name: 'turn', ms: 2500 }, { name: 'fly', ms: 3000 }, { name: 'rise', ms: 1500 },
 	{ name: 'zoom', ms: 3000 }, { name: 'far', ms: 1000 }];
-/** the far move's mark: a summit seen from much of Bohemia, faced from wherever the run starts, at the narrowest view
+/** where every run stands and which way it faces: a town square with the point cloud, buildings and names around
+ * it, so two devices' runs draw the same scene */
+export const BENCH_START = { name: 'Brandýs nad Labem', lat: 50.187053, lon: 14.660791, bearing: 0 } as const;
+/** the far move's mark: a summit seen from much of Bohemia, faced from the run's place, at the narrowest view
  * (a telephoto picture: the finest terrain and photo far off), then waited for until the scene settles there */
 export const BENCH_FAR = { name: 'Ještěd', lat: 50.7325, lon: 14.9846, h: 1012 } as const;
 /** the narrowest view (flight.scaledFov's floor) */
