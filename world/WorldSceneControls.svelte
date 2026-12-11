@@ -8,7 +8,7 @@
 	import { FLY_LAYOUTS, MIN_FLY_MPS, MAX_FLY_MPS } from './flight';
 	import { WORLD_POINT_BUDGETS } from './worldPointBudget';
 	import { POINT_SIZING } from './pointSizing';
-	import { QUALITY, SOFTWARE } from './sceneQuality';
+	import { LEVEL_NAMES, QUALITY, SOFTWARE, atLevel, effectiveQuality, levelOf } from './sceneQuality';
 	import HeightStick from './HeightStick.svelte';
 
 	let { layers = $bindable(), onstick, onshare, flySpeed, onflyspeed, zoomKeys, ground, ortho, models, authoredModels, osm, names, atlas, testid, software, onbench }: {
@@ -64,6 +64,9 @@
 	function onkeydown(e: KeyboardEvent) {
 		if (open && e.key === 'Escape') open = false;
 	}
+	/** the slider shows the level the scene draws at: under auto on a box without a GPU, the software level */
+	const softwareAuto = $derived(software === true && layers.quality.deviceProfile === 'auto');
+	const levelShown = $derived(levelOf(effectiveQuality(layers.quality, software)));
 </script>
 
 <svelte:window {onkeydown} onpointerdown={onwindowpointerdown} />
@@ -148,7 +151,14 @@
 					<button type="button" class="bench-start" title="flies, turns and climbs from here under several of these choices in turn, measuring each; yours come back after it (a few minutes)"
 						onclick={() => { open = false; onbench(); }} data-testid="{testid}-bench-start">run perf test</button>
 				{/if}
-				<label title="auto: where this browser draws without a GPU, the scene caps its resolution while moving, the far terrain and the points drawn; as chosen: never">
+				<label class="level" title="every detail choice below at once, lowest to highest; which layers are drawn stays with their checkboxes">
+					quality
+					<input type="range" min="0" max={LEVEL_NAMES.length - 1} step="1" value={levelShown ? LEVEL_NAMES.indexOf(levelShown) : LEVEL_NAMES.indexOf('medium')}
+						oninput={(e) => (layers.quality = atLevel(layers.quality, LEVEL_NAMES[Number(e.currentTarget.value)]))}
+						data-testid="{testid}-quality-level" />
+					<span data-testid="{testid}-quality-level-name">{levelShown ?? 'custom'}{softwareAuto ? ' (auto: no GPU)' : ''}</span>
+				</label>
+				<label title="auto: where this browser draws without a GPU, the scene draws at the lowest quality and fewer points; as chosen: as set here">
 					for this device
 					<select bind:value={layers.quality.deviceProfile} data-testid="{testid}-quality-profile">
 						<option value="auto">auto</option>
@@ -156,7 +166,15 @@
 					</select>
 					{#if software}<span class="note" data-testid="{testid}-quality-software">this browser draws without a GPU</span>{/if}
 				</label>
-				<label title="drawn at this share of the resolution while the view moves, in full once it rests">
+				<label title="drawn at this share of the resolution once the view rests: below full, a box without a GPU settles much sooner">
+					at rest
+					<select bind:value={layers.quality.stillScale} data-testid="{testid}-quality-still-scale">
+						{#each QUALITY.stillScale as s (s)}
+							<option value={s}>{s === 1 ? 'full' : `${Math.round(s * 100)} %`} resolution</option>
+						{/each}
+					</select>
+				</label>
+				<label title="drawn at this share of the resolution while the view moves, at the resolution at rest once it rests">
 					while moving
 					<select bind:value={layers.quality.movingScale} data-testid="{testid}-quality-moving-scale">
 						{#each QUALITY.movingScale as s (s)}

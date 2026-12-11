@@ -1,15 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { QUALITY, SOFTWARE, antialiased, effectiveDrawMiB, effectiveQuality, initialQuality, namesCheckDue, qualitySaid,
-	readQuality, terrainTilesOf } from './sceneQuality';
+import { LEVEL_NAMES, QUALITY, QUALITY_LEVELS, SOFTWARE, antialiased, atLevel, effectiveDrawMiB, effectiveQuality,
+	initialQuality, levelOf, namesCheckDue, qualitySaid, readQuality, terrainTilesOf } from './sceneQuality';
 
 describe('scene quality', () => {
-	it('on a box drawing in software, auto caps what was chosen above the caps and keeps what was chosen below', () => {
+	it('on a box drawing in software, auto draws at the software level; as chosen, as chosen', () => {
 		const q = { ...initialQuality(), deviceProfile: 'auto' as const, movingScale: 1, terrainTiles: 1 };
 		expect(effectiveQuality(q, false)).toBe(q);
 		expect(effectiveQuality(q, null)).toBe(q);
-		expect(effectiveQuality(q, true)).toMatchObject({ movingScale: SOFTWARE.movingScale, terrainTiles: SOFTWARE.terrainTiles });
-		const frugal = { ...q, movingScale: 0.35, terrainTiles: 0.35 };
-		expect(effectiveQuality(frugal, true)).toMatchObject({ movingScale: 0.35, terrainTiles: 0.35 });
+		expect(levelOf(effectiveQuality(q, true))).toBe(SOFTWARE.level);
+		expect(effectiveQuality({ ...q, solidBuildings: true }, true).solidBuildings).toBe(true);
 		expect(effectiveQuality({ ...q, deviceProfile: 'chosen' }, true)).toMatchObject({ movingScale: 1, terrainTiles: 1 });
 		expect(effectiveDrawMiB(256, q, true)).toBe(SOFTWARE.drawMiB);
 		expect(effectiveDrawMiB(16, q, true)).toBe(16);
@@ -20,7 +19,8 @@ describe('scene quality', () => {
 	it('reads a kept choice field by field: one not offered is the default, the rest stay', () => {
 		const d = initialQuality();
 		const other = (list: readonly number[], v: number) => list.find((x) => x !== v)!;
-		const chosen = { deviceProfile: 'chosen', movingScale: other(QUALITY.movingScale, d.movingScale), antialias: 'off',
+		const chosen = { deviceProfile: 'chosen', movingScale: other(QUALITY.movingScale, d.movingScale),
+			stillScale: other(QUALITY.stillScale, d.stillScale), antialias: 'off',
 			namesCheckMs: other(QUALITY.namesCheckMs, d.namesCheckMs), terrainTiles: other(QUALITY.terrainTiles, d.terrainTiles),
 			terrainFalloff: other(QUALITY.terrainFalloff, d.terrainFalloff),
 			terrainCoarserMoving: !d.terrainCoarserMoving, photoDetail: other(QUALITY.photoDetail, d.photoDetail),
@@ -59,9 +59,31 @@ describe('scene quality', () => {
 	});
 
 	it('says the choices as drawn', () => {
-		const q = { deviceProfile: 'auto' as const, movingScale: 0.5, antialias: 'auto' as const, namesCheckMs: 200,
-			terrainTiles: 0.5, terrainFalloff: 1.5, terrainCoarserMoving: true, photoDetail: 0.5, solidBuildings: true };
+		const q = { deviceProfile: 'auto' as const, movingScale: 0.5, stillScale: 0.75, antialias: 'auto' as const,
+			namesCheckMs: 200, terrainTiles: 0.5, terrainFalloff: 1.5, terrainCoarserMoving: true, photoDetail: 0.5,
+			solidBuildings: true };
 		expect(qualitySaid(q, false))
-			.toBe('profile-auto+move0.5+no-aa+names200ms+tiles0.5-coarser-moving+falloff1.5+photo0.5+solid-buildings');
+			.toBe('profile-auto+move0.5+still0.75+no-aa+names200ms+tiles0.5-coarser-moving+falloff1.5+photo0.5+solid-buildings');
+	});
+
+	it('a level sets every detail choice to one it offers, keeps the rest, and is chosen by hand', () => {
+		const q = { ...initialQuality(), solidBuildings: true, terrainFalloff: 1 };
+		for (const name of LEVEL_NAMES) {
+			const at = atLevel(q, name);
+			expect(levelOf(at)).toBe(name);
+			expect(at).toMatchObject({ solidBuildings: true, terrainFalloff: 1, deviceProfile: 'chosen' });
+			for (const [k, v] of Object.entries(QUALITY_LEVELS[name]))
+				if (k in QUALITY) expect((QUALITY as Record<string, readonly number[]>)[k]).toContain(v);
+		}
+		expect(levelOf({ ...atLevel(q, 'low'), photoDetail: 1 })).toBeNull();
+	});
+
+	it('levels go from lowest to highest: no choice spends less at a higher level', () => {
+		const spend = (name: (typeof LEVEL_NAMES)[number]) => {
+			const l = QUALITY_LEVELS[name];
+			return [l.movingScale, l.stillScale, -l.namesCheckMs, l.terrainTiles, l.terrainCoarserMoving ? 0 : 1, l.photoDetail];
+		};
+		for (let i = 1; i < LEVEL_NAMES.length; i++)
+			spend(LEVEL_NAMES[i]).forEach((v, k) => expect(v).toBeGreaterThanOrEqual(spend(LEVEL_NAMES[i - 1])[k]));
 	});
 });
