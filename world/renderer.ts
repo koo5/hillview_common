@@ -20,8 +20,7 @@ export function rendererName(): string | null {
 }
 
 /** `reversed: false` asks for the old mapping: a way back if a GPU gets reversed-Z wrong. `antialias` is the canvas's
- * MSAA, fixed for the context's life: the 3D scene keeps it off and draws smooth edges through a multisampled target
- * (DepthTarget) instead, so they switch at once */
+ * MSAA, fixed for the context's life (the 3D scene restarts to change it: WorldScene) */
 export function createWorldRenderer(THREE: typeof THREE_NS, opts: { reversed: boolean; antialias: boolean }):
 	{ renderer: THREE_NS.WebGLRenderer; depthMode: DepthMode } {
 	const renderer = new THREE.WebGLRenderer({ antialias: opts.antialias, reversedDepthBuffer: opts.reversed });
@@ -57,11 +56,7 @@ export class DepthTarget {
 	private quadCam: THREE_NS.OrthographicCamera;
 	private quad: THREE_NS.Mesh;
 
-	/** multisampled: the frame drawn through it has smooth edges */
-	readonly antialias: boolean;
-
 	constructor(THREE: typeof THREE_NS, w: number, h: number, depthMode: DepthMode, antialias: boolean) {
-		this.antialias = antialias;
 		this.target = new THREE.WebGLRenderTarget(w, h, {
 			// linear colour through the copy, as the canvas would have it
 			type: THREE.HalfFloatType,
