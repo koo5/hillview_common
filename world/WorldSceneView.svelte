@@ -582,11 +582,24 @@
 	}
 	const pairDelta = (a: Vec3, b: Vec3): [number, number] => [a[0] - b[0], a[1] - b[1]];
 	/** the bearing a flight last reported (null standing): the app's bearing coming back as it is an echo; another is a
-	 * turn made elsewhere (the map's arrow, its compass), which lands the flight */
+	 * turn made elsewhere (the map's arrow, its compass), which turns the flight (turnFlightTo) */
 	let lookSent: number | null = null;
 	/** how far the app's bearing may differ from the flight's report and still be its echo, degrees */
 	const BEARING_ECHO_DEG = 0.5;
 	const turnedFrom = (a: number, b: number) => Math.abs((((a - b) % 360) + 540) % 360 - 180);
+	/** ONE BEARING, flying or standing (the operator 12-11: "shouldnt it be all one state, to users?"): a turn made
+	 * elsewhere turns the flying camera to it about the local vertical, its pitch and roll kept, and it flies on */
+	function turnFlightTo(b: number) {
+		if (!camera || !frame || !three) return;
+		const p = camera.position.toArray() as Vec3;
+		const ax = localAxes(frame, p);
+		const now = headingOf(camera.getWorldDirection(new three.Vector3()).toArray() as Vec3, ax).bearing;
+		const d = ((((b - now) % 360) + 540) % 360) - 180;
+		// a bearing grows clockwise seen from above: a turn about the up axis by -d
+		camera.quaternion.premultiply(new three.Quaternion().setFromAxisAngle(new three.Vector3(...ax.u), (-d * Math.PI) / 180))
+			.normalize();
+		lookSent = b;
+	}
 	/** the flown camera's height over the ground under it now; where none is loaded, the last flight reported */
 	function flownOverGround(): number | null {
 		if (frame && camera && terrain) {
@@ -1068,8 +1081,7 @@
 			if (flying && landAtEye && moved) land(`the app moved to a point seen from the eye height, ${offText}`);
 			else if (off > echoTolerance())
 				land(`the map moved ${offText} (an echo is within ${echoTolerance().toFixed(1)} m)`, true);
-			else if (flying && lookSent !== null && turnedFrom(bearing, lookSent) > BEARING_ECHO_DEG)
-				land(`the map turned to ${bearing.toFixed(1)}°, ${turnedFrom(bearing, lookSent).toFixed(1)}° from the flight's heading`, true);
+			else if (flying && lookSent !== null && turnedFrom(bearing, lookSent) > BEARING_ECHO_DEG) turnFlightTo(bearing);
 			ensureFrame();
 		});
 		draw();
