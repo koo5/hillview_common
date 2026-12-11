@@ -12,7 +12,7 @@ export type SceneQuality = {
 	movingScale: number;
 	/** the resolution at rest, as a fraction of the full: what a box drawing in software spends most of a frame on */
 	stillScale: number;
-	/** smoothed edges; `auto` is off where the frame is drawn in software. Read when the scene starts */
+	/** smoothed edges; `auto` is off where the frame is drawn in software */
 	antialias: Antialias;
 	/** how often at most the place names are checked against the scene (which the hills hide), ms; 0 every frame.
 	 * A check draws the frame where its depth can be read and probes it; frames between keep the last verdicts, and
@@ -51,8 +51,8 @@ export function initialQuality(): SceneQuality {
 	return { deviceProfile: 'auto', antialias: 'auto', terrainFalloff: 0, solidBuildings: false, ...QUALITY_LEVELS.medium };
 }
 
-/** the detail choices a level sets; the rest (antialiasing, read at start; where the terrain's detail goes, which costs
- * the same; how buildings look) stay as chosen, and which layers are on is the layer checkboxes' (the operator 12-11) */
+/** the detail choices a level sets; the rest (smooth edges; where the terrain's detail goes, which costs the same; how
+ * buildings look) stay as chosen, and which layers are on is the layer checkboxes' (the operator 12-11) */
 export type LevelChoices = Pick<SceneQuality, 'movingScale' | 'stillScale' | 'namesCheckMs' | 'terrainTiles' |
 	'terrainCoarserMoving' | 'photoDetail'>;
 

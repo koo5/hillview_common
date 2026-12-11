@@ -38,8 +38,11 @@ export const BENCH_SETS: BenchSet[] = [
 ];
 
 /** the moves made from the same place in every set: what a viewer does, each long enough for a burst */
-export type BenchMove = { name: 'turn' | 'fly' | 'rise'; ms: number };
-export const BENCH_MOVES: BenchMove[] = [{ name: 'turn', ms: 2500 }, { name: 'fly', ms: 3000 }, { name: 'rise', ms: 1500 }];
+export type BenchMove = { name: 'turn' | 'fly' | 'rise' | 'zoom'; ms: number };
+export const BENCH_MOVES: BenchMove[] = [{ name: 'turn', ms: 2500 }, { name: 'fly', ms: 3000 }, { name: 'rise', ms: 1500 },
+	{ name: 'zoom', ms: 3000 }];
+/** how far a zoom move narrows the view, a factor on the field of view: in to it and back out, as a hand zooms to look */
+export const BENCH_ZOOM_IN = 4;
 /** how long a set may take to settle before its moves start anyway (a box drawing in software may never settle) */
 export const BENCH_SETTLE_MS = 30_000;
 /** and before each move, back where it started */

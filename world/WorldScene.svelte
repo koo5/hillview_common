@@ -50,7 +50,7 @@
 	import { layerProgress, type LoadProgress } from './loadProgress';
 	import { followChannels, groundSources, layersSaid, readLayers, type NamesReach, type SceneLayers } from './sceneLayers';
 	import { BurstMeter, IDLE_MS, isSoftwareRenderer, perfLine, type ScenePerf } from './framePerf';
-	import { BENCH_MOVES, BENCH_SETS, BENCH_SETTLE_MS, BENCH_MOVE_SETTLE_MS, BENCH_TURN_DEG, BENCH_FOV_DEG, BENCH_EYE_M, BENCH_PITCH_DEG, benchSummary, benchTag, type BenchHost, type BenchMove,
+	import { BENCH_MOVES, BENCH_SETS, BENCH_SETTLE_MS, BENCH_MOVE_SETTLE_MS, BENCH_TURN_DEG, BENCH_ZOOM_IN, BENCH_FOV_DEG, BENCH_EYE_M, BENCH_PITCH_DEG, benchSummary, benchTag, type BenchHost, type BenchMove,
 		type BenchResult } from './sceneBench';
 	import { atlasStats, statsReporter, type SceneStats } from './sceneStats';
 	import WorldRequestPanel from './WorldRequestPanel.svelte';
@@ -438,10 +438,10 @@
 			draw();
 		});
 	});
-	/** a frame's cost chosen anew (sceneQuality): the next frame draws by it (antialiasing is read at start only) */
+	/** a frame's cost chosen anew (sceneQuality): the next frame draws by it */
 	$effect(() => {
 		const q = layers.quality;
-		void [q.deviceProfile, q.movingScale, q.stillScale, q.namesCheckMs, q.terrainTiles, q.terrainFalloff, q.terrainCoarserMoving, q.photoDetail];
+		void [q.deviceProfile, q.antialias, q.movingScale, q.stillScale, q.namesCheckMs, q.terrainTiles, q.terrainFalloff, q.terrainCoarserMoving, q.photoDetail];
 		untrack(() => draw());
 	});
 
@@ -744,19 +744,28 @@
 		else if (ask === 'soon' && !retry) retry = setTimeout(() => { retry = 0; draw(); }, gate.interval);
 		// the atlas's waiting blocks join this frame, up to its upload cap (ea14 A-1); more ask for the next frame
 		atlas?.beforeRender();
-		if (labelPool && namesCheckDue(q, t0, namesCheckedAt, moving, movedAt)) {
-			// drawn where its depth can be read, so the names can be judged against it
+		// smooth edges as chosen now: drawn through the multisampled target (the canvas has no MSAA), so they switch at once
+		antialias = antialiased(q.antialias, software);
+		if (depthTarget && depthTarget.antialias !== antialias) {
+			depthTarget.dispose();
+			depthTarget = null;
+		}
+		const namesDue = !!labelPool && namesCheckDue(q, t0, namesCheckedAt, moving, movedAt);
+		if (namesDue || antialias) {
+			// drawn where its depth can be read (the names judged against it), and multisampled for smooth edges. The
+			// names' probe samples the depth at once, so a later frame drawn here does not disturb it
 			const size = renderer.getDrawingBufferSize(new three!.Vector2());
 			depthTarget ??= new DepthTarget(three!, size.x, size.y, depthMode ?? 'standard', antialias);
 			depthTarget.setSize(size.x, size.y);
 			depthTarget.render(renderer, scene, camera);
-			drawNames(depthTarget.target.depthTexture);
+		} else renderer.render(scene, camera);
+		if (namesDue) {
+			drawNames(depthTarget!.target.depthTexture);
 			namesCheckedAt = t0;
 		} else {
-			renderer.render(scene, camera);
-			// no names, no target: half-float with 4 samples is ~37 MB of a phone's GPU (RECON-UI). Between checks the
-			// names keep it, and their last verdicts
-			if (!labelPool) {
+			// no names and no smooth edges, no target: half-float with 4 samples is ~37 MB of a phone's GPU (RECON-UI).
+			// Between checks the names keep it, and their last verdicts
+			if (!labelPool && !antialias) {
 				depthTarget?.dispose();
 				depthTarget = null;
 			}
@@ -888,6 +897,17 @@
 			}
 			return;
 		}
+		if (move.name === 'zoom') {
+			// in to BENCH_ZOOM_IN and back out, a step a frame: the terrain and the names follow the apparent distance
+			const t0 = performance.now();
+			for (let t = 0; t < move.ms && !benchCancel; t = performance.now() - t0) {
+				const k = 1 + (BENCH_ZOOM_IN - 1) * Math.sin((Math.PI * t) / move.ms);
+				zoom = BENCH_FOV_DEG / k;
+				await nextFrame();
+			}
+			zoom = BENCH_FOV_DEG;
+			return;
+		}
 		const key = move.name === 'fly' ? 'KeyW' : 'KeyR';
 		flyKeys.press(key);
 		takeOff();
@@ -901,6 +921,7 @@
 		onmove?.({ lat: start.lat, lon: start.lon });
 		onlook?.({ bearing: start.bearing, pitch: start.pitch });
 		oneye?.(start.eyeM);
+		zoom = BENCH_FOV_DEG;
 		await pause(IDLE_MS * 3);
 	}
 
@@ -1190,8 +1211,7 @@
 			three = THREE;
 			const name = rendererName();
 			software = name === null ? null : isSoftwareRenderer(name);
-			antialias = antialiased(layers.quality.antialias, software);
-			({ renderer, depthMode } = createWorldRenderer(THREE, { reversed: true, antialias }));
+			({ renderer, depthMode } = createWorldRenderer(THREE, { reversed: true, antialias: false }));
 			basePixelRatio = renderer.getPixelRatio();
 			startMeter(renderer);
 			scratch = new THREE.Vector3();
