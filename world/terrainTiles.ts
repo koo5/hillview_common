@@ -863,7 +863,7 @@ export class TerrainTiles {
 			else loading++;
 			if (t?.ortho === 'ready') ortho++;
 			else if (t?.ortho === 'none') noOrtho++;
-			if (this.o.orthoUrl && t?.state === 'ready' && t.mesh && this.photoDzOf(t) !== null) orthoWanted++;
+			if (this.o.orthoUrl && this.photosShown && t?.state === 'ready' && t.mesh && this.photoDzOf(t) !== null) orthoWanted++;
 		}
 		return { wanted: this.wanted.length, ready, loading, failed, cached: this.tiles.size, ortho, noOrtho, orthoWanted };
 	}
@@ -994,7 +994,7 @@ export class TerrainTiles {
 					t.mesh?.geometry.dispose();
 					(t.mesh?.material as THREE_NS.Material | undefined)?.dispose();
 					t.mesh = buildTileMesh(this.THREE, this.o.frame, z, x, y, h, n, src) ?? undefined;
-					if (t.mesh && t.tex) drapeOrtho(t.mesh, t.tex);
+					if (t.mesh && t.tex && this.photosShown) drapeOrtho(t.mesh, t.tex);
 					let sum = 0, cnt = 0;
 					for (const v of h) if (Number.isFinite(v)) { sum += v; cnt++; }
 					t.h = h; t.n = n; t.src = src; t.hMean = cnt ? sum / cnt : undefined; t.state = 'ready'; this.version++;
@@ -1027,11 +1027,29 @@ export class TerrainTiles {
 		this.pumpOrtho();
 	}
 
+	/** the orthophoto draped, or the height ramp: a switch on the tiles standing, whose loaded photos are kept while off */
+	private photosShown = true;
+
+	/** show or hide the orthophoto: the tiles keep their ground and their loaded photos, so either way is at once; shown
+	 * again, tiles without a photo ask for theirs */
+	setOrtho(shown: boolean) {
+		if (shown === this.photosShown) return;
+		this.photosShown = shown;
+		for (const t of this.tiles.values()) {
+			if (!t.mesh) continue;
+			const mat = t.mesh.material as THREE_NS.MeshBasicMaterial;
+			mat.map = shown ? (t.tex ?? null) : null;
+			mat.needsUpdate = true;
+		}
+		if (shown) this.pumpOrtho();
+		this.o.onChange?.();
+	}
+
 	/** the orthophoto for every wanted tile whose ground has loaded, which has no photo yet, and which is big enough on
 	 * screen to show one (ORTHO_MIN_PX; a zoom-in makes a far tile big enough, and its photo comes then) */
 	private pumpOrtho() {
 		const url = this.o.orthoUrl;
-		if (!url) return;
+		if (!url || !this.photosShown) return;
 		// a tile without its photo, or with one coarser than it now wants (it grew on screen)
 		const want: [Tile, number][] = [];
 		for (const k of this.wanted) {
@@ -1064,7 +1082,7 @@ export class TerrainTiles {
 					t.tex?.dispose();
 					if (t.orthoId && t.orthoId !== id) this.requests.forget(this.orthoScope, t.orthoId);
 					t.tex = tex; t.ortho = 'ready'; t.orthoDz = dz; t.orthoId = id;
-					if (t.mesh) drapeOrtho(t.mesh, tex);
+					if (t.mesh && this.photosShown) drapeOrtho(t.mesh, tex);
 					this.o.onChange?.();
 				},
 				onState: (state: import('./worldRequests').RequestState) => {

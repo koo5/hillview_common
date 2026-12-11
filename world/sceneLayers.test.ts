@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { defaultLayers, followChannels, groundSources, layersSaid, readLayers } from './sceneLayers';
+import { defaultLayers, followChannels, layersSaid, readLayers } from './sceneLayers';
 import { POINT_SIZING, initialPointSizing } from './pointSizing';
 import { DEFAULT_WORLD_POINT_MIB, WORLD_POINT_BUDGETS } from './worldPointBudget';
 import { initialQuality } from './sceneQuality';
@@ -46,17 +46,6 @@ describe('scene layers', () => {
 		// a host flicking between two pins offers one at a time
 		expect(followChannels('pin-full-a', ['pin-full-b'])).toBe('pin-full-b');
 		expect(followChannels('prod', [])).toBeNull();
-	});
-
-	it('builds the ground from the photo\'s choice alone: hiding the terrain reads nothing again', () => {
-		const urls = { tileUrl: 'https://earth.example/t/1/terrain/bare/{z}/{x}/{y}.q16', orthoUrl: 'https://earth.example/t/2/ortho/{z}/{x}/{y}.jpg' };
-		// what it reads is what the scene's ground effect depends on: the photo's choice, never the terrain's visibility
-		const read = new Set<string | symbol>();
-		const watched = new Proxy({ ...defaultLayers(['prod']), terrainShown: false }, { get: (t, k) => { read.add(k); return Reflect.get(t, k); } });
-		expect(groundSources(watched, urls)).toEqual(urls);
-		expect([...read]).toEqual(['ortho']);
-		expect(groundSources({ ortho: false }, urls)).toEqual({ tileUrl: urls.tileUrl, orthoUrl: undefined });
-		expect(groundSources({ ortho: true }, null)).toEqual({ tileUrl: undefined, orthoUrl: undefined });
 	});
 
 	it('keeps a budget on offer; none, or one off the list, is the default', () => {

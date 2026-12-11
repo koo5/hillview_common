@@ -48,7 +48,7 @@
 	import type { AtlasCameras, AtlasCamerasTown } from './atlasCameras';
 	import { WorldRequests } from './worldRequests';
 	import { layerProgress, type LoadProgress } from './loadProgress';
-	import { followChannels, groundSources, layersSaid, readLayers, type NamesReach, type SceneLayers } from './sceneLayers';
+	import { followChannels, layersSaid, readLayers, type NamesReach, type SceneLayers } from './sceneLayers';
 	import { BurstMeter, IDLE_MS, isSoftwareRenderer, perfLine, type ScenePerf } from './framePerf';
 	import { BENCH_MOVES, BENCH_SETS, BENCH_SETTLE_MS, BENCH_MOVE_SETTLE_MS, BENCH_TURN_DEG, BENCH_ZOOM_IN, BENCH_FOV_DEG, BENCH_EYE_M, BENCH_PITCH_DEG, benchSummary, benchTag, type BenchHost, type BenchMove,
 		type BenchResult } from './sceneBench';
@@ -167,7 +167,7 @@
 	const EARTH_RETRY_MS = 30_000;
 	let earthRetry: ReturnType<typeof setTimeout> | 0 = 0;
 	const urls = $derived(earth ? layerUrls(earth.base, earth.releases, layers.terrain) : null);
-	/** the orthophoto drawn and credited: only on the terrain shown (it stays loaded while hidden: groundSources) */
+	/** the orthophoto drawn and credited: only on the terrain shown (it stays loaded while hidden) */
 	const orthoShown = $derived(layers.ortho && layers.terrainShown && !!urls?.orthoUrl);
 	const modelsShown = $derived(layers.models && !!urls?.modelsUrl);
 	const authoredManifestUrl = $derived(layers.authoredModels ? authoredModels?.manifestUrl : undefined);
@@ -313,21 +313,32 @@
 		draw();
 	}
 
-	/** the ground, for this model and orthophoto: laid again whenever one of them changes; a re-layout of the frame
-	 * only moves it (ensureFrame, setFrame) */
+	/** the ground, for this model: laid again when it changes; a re-layout of the frame only moves it (ensureFrame,
+	 * setFrame). Neither the photo's choice nor the terrain's visibility is read: each is a switch on the ground standing
+	 * (setOrtho, the group's visibility), where laying it again would read every tile again and leave the camera, the
+	 * readout and OSM without heights until they are back */
 	$effect(() => {
-		const up = sceneUp, { tileUrl, orthoUrl } = groundSources(layers, urls);
+		const up = sceneUp, tileUrl = urls?.tileUrl, orthoUrl = urls?.orthoUrl;
 		if (!up || !tileUrl) return;
 		untrack(() => {
 			terrain?.dispose();
 			ground = null;
 			terrain = new TerrainTiles(three!, { tileUrl, orthoUrl, orthoExtent: earth?.orthoExtent ?? undefined, frame: frame!, requests, onChange: changed });
+			terrain.setOrtho(layers.ortho);
 			terrain.group.visible = layers.terrainShown;
 			scene!.add(terrain.group);
 			changed();
 		});
 	});
 
+	/** the aerial photo on or off: on the ground standing, its loaded photos kept */
+	$effect(() => {
+		const on = layers.ortho;
+		untrack(() => {
+			terrain?.setOrtho(on);
+			draw();
+		});
+	});
 	/** the terrain hidden or shown: only its drawing; its heights still carry the camera, the readout and OSM */
 	$effect(() => {
 		const shown = layers.terrainShown;
