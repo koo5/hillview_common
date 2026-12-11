@@ -50,7 +50,7 @@
 	import { layerProgress, type LoadProgress } from './loadProgress';
 	import { followChannels, layersSaid, readLayers, type NamesReach, type SceneLayers } from './sceneLayers';
 	import { BurstMeter, IDLE_MS, isSoftwareRenderer, perfLine, type ScenePerf } from './framePerf';
-	import { BENCH_MOVES, BENCH_SETS, BENCH_SETTLE_MS, BENCH_MOVE_SETTLE_MS, BENCH_TURN_DEG, BENCH_ZOOM_IN, BENCH_FAR, BENCH_FAR_FOV_DEG, BENCH_FAR_SETTLE_MS, BENCH_FOV_DEG, BENCH_EYE_M, BENCH_PITCH_DEG, benchSummary, benchTag, type BenchHost, type BenchMove,
+	import { BENCH_MOVES, BENCH_SETS, BENCH_SETTLE_MS, BENCH_MOVE_SETTLE_MS, BENCH_TURN_DEG, BENCH_ZOOM_IN, BENCH_FAR, BENCH_START, BENCH_FAR_FOV_DEG, BENCH_FAR_SETTLE_MS, BENCH_FOV_DEG, BENCH_EYE_M, BENCH_PITCH_DEG, benchSummary, benchTag, type BenchHost, type BenchMove,
 		type BenchResult } from './sceneBench';
 	import { atlasStats, statsReporter, type SceneStats } from './sceneStats';
 	import WorldRequestPanel from './WorldRequestPanel.svelte';
@@ -984,10 +984,11 @@
 		benchRunning = true;
 		benchCancel = false;
 		const ownLayers = JSON.parse(JSON.stringify(layers)) as SceneLayers;
-		// from the viewer's place and bearing, in the standard pose: standing, BENCH_EYE_M up, BENCH_PITCH_DEG down, at
-		// the reference field of view, whatever they had; their own view comes back after
-		const own = { bearing, pitch, eyeM };
-		const start = { lat, lon, bearing, pitch: BENCH_PITCH_DEG, eyeM: BENCH_EYE_M };
+		// at the test's own place and bearing (BENCH_START), in the standard pose: standing, BENCH_EYE_M up,
+		// BENCH_PITCH_DEG down, at the reference field of view; the viewer's own place and view come back after
+		const own = { lat, lon, bearing, pitch, eyeM };
+		const start = { lat: BENCH_START.lat, lon: BENCH_START.lon, bearing: BENCH_START.bearing, pitch: BENCH_PITCH_DEG,
+			eyeM: BENCH_EYE_M };
 		const ownZoom = zoom;
 		zoom = BENCH_FOV_DEG;
 		const restoreHost = onbenchstart?.();
