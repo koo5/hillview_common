@@ -1050,6 +1050,15 @@
 		draw();
 	}
 
+	/** the point cloud in a word, for a perf report (framePerf.ScenePerf.atlas) */
+	function atlasSaid(): string | null {
+		if (layers.atlas === null) return null;
+		if (atlasError) return atlasError;
+		const s = atlas?.summary;
+		if (!s) return 'closed';
+		return `${s.points} pts` + (s.limited ? `, limited ${s.limited}` : '');
+	}
+
 	function startMeter(r: THREE_NS.WebGLRenderer) {
 		// every pass of a frame counted (names draw it through a target, then copy it): reset at each render()
 		r.info.autoReset = false;
@@ -1059,7 +1068,8 @@
 			perf = { ...burst, layers: layersSaid(layers), quality: qualitySaid(effectiveQuality(layers.quality, software), antialias),
 				dpr: basePixelRatio, viewport: `${window.innerWidth}x${window.innerHeight}`,
 				width: Math.floor(host.clientWidth * basePixelRatio),
-				height: Math.floor(host.clientHeight * basePixelRatio), software, bench: benchNow, settleMs: null };
+				height: Math.floor(host.clientHeight * basePixelRatio), software, bench: benchNow, settleMs: null, atlas: atlasSaid(),
+				at: benchNow !== null && frame ? `${frame.lat.toFixed(2)},${frame.lon.toFixed(2)}` : null };
 			onperf?.(perf);
 			benchWaiter?.(perf);
 		}, observed);
