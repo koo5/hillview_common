@@ -25,6 +25,12 @@ export interface SkyPillStyle {
 	/** leader stroke width at scale 1 (default 1); paper wants more */
 	leaderWidth?: number;
 	palette?: SkyPillPalette;
+	/** the dot on the anchor (default true). A host whose labels hang off a
+	 * drawn shape — the zoom view's annotation boxes — has its marker already */
+	anchorDot?: boolean;
+	/** how far above the anchor the leader starts, px at scale 1 (default 3:
+	 * clear of the anchor dot). Direction labels keep their own lift. */
+	leaderLift?: number;
 }
 
 /** Colours of the slats. Default = the on-screen look; a host printing on
@@ -58,6 +64,9 @@ export const SKY_PILL_PALETTE_PRINT: SkyPillPalette = {
 export interface SkyPillFacts {
 	kind?: string;
 	cls?: LabelClass;
+	/** this pill's own outline colour, over the palette's — ties a label to
+	 * the colour of the shape it names */
+	stroke?: string;
 }
 
 export function paintSkyPills(
@@ -68,6 +77,8 @@ export function paintSkyPills(
 	const k = style.scale ?? 1;
 	const palette = style.palette ?? SKY_PILL_PALETTE_SCREEN;
 	const leaderWidth = style.leaderWidth ?? 1;
+	const anchorDot = style.anchorDot ?? true;
+	const leaderLift = style.leaderLift ?? 3;
 	ctx.textBaseline = 'middle';
 	// Two passes — every leader and anchor dot first, then every slat — so
 	// no slat has a later label's leader drawn across it.
@@ -82,11 +93,11 @@ export function paintSkyPills(
 		ctx.lineWidth = leaderWidth * k;
 		if (dim) ctx.setLineDash([3 * k, 3 * k]);
 		ctx.beginPath();
-		ctx.moveTo(l.cx, l.cy - (dim ? DIRECTION_LEADER_LIFT_PX : 3) * k);
+		ctx.moveTo(l.cx, l.cy - (dim ? DIRECTION_LEADER_LIFT_PX : leaderLift) * k);
 		ctx.lineTo(l.ox, l.oy);
 		ctx.stroke();
 		ctx.setLineDash([]);
-		if (!dim) {
+		if (!dim && anchorDot) {
 			ctx.beginPath();
 			ctx.arc(l.cx, l.cy, 2.2 * k, 0, Math.PI * 2);
 			ctx.fillStyle = isPlace ? 'rgba(143,180,217,0.95)' : 'rgba(255,220,50,0.95)';
@@ -105,7 +116,7 @@ export function paintSkyPills(
 		ctx.roundRect(0, -l.pillH, l.pillW, l.pillH, 4 * k);
 		ctx.fillStyle = isPlace ? palette.pillPlace : palette.pillTerrain;
 		ctx.fill();
-		ctx.strokeStyle = palette.pillStroke;
+		ctx.strokeStyle = l.stroke ?? palette.pillStroke;
 		ctx.stroke();
 		ctx.fillStyle = palette.text;
 		ctx.fillText(l.label, 6 * k, -l.pillH / 2 + 0.5);

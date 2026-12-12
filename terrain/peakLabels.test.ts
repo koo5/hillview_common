@@ -422,6 +422,30 @@ describe('layoutSkyLabels — slats rising from the sky above their summits', ()
 		const [l] = layoutSkyLabels([mk(400, 60, 300)], W, H); // 300 px slat rises 212 px above y=48
 		expect(l).toBeDefined();
 	});
+
+	it('an input may carry its own pill thickness and leader', () => {
+		const [a, b] = layoutSkyLabels([{ ...mk(200, 200), pillH: 26, leader: 5 }, mk(600, 200)], W, H);
+		expect(a.pillH).toBe(26);
+		expect(a.oy).toBe(200 - 5);
+		expect(b.pillH).toBe(20); // the layout's
+		expect(b.oy).toBe(200 - 12);
+		// the thicker pill is what its neighbour has to clear: 34 px pitch
+		// is enough for 20 + 3 (32.5), not for 26 + 3 (41)
+		expect(layoutSkyLabels([mk(400, 200, 300), mk(434, 200, 300)], W, H)).toHaveLength(2);
+		expect(layoutSkyLabels([mk(400, 200, 300), { ...mk(434, 200, 300), pillH: 26 }], W, H)).toHaveLength(1);
+	});
+
+	it('cull: false keeps off-canvas anchors, so panning never changes which labels show', () => {
+		const inputs = [mk(-50, 200, 80, 'A'), mk(-30, 200, 80, 'B'), mk(10, 200, 80, 'C'), mk(400, 10, 80, 'D')];
+		// culled: A and B are off-canvas, D starts above the top → only C
+		expect(layoutSkyLabels(inputs, W, H).map((p) => p.label)).toEqual(['C']);
+		// unculled: A blocks B, C clears A (60 px pitch), D is kept for the host to clip
+		const labels = layoutSkyLabels(inputs, W, H, { cull: false }).map((p) => p.label);
+		expect(labels).toEqual(['A', 'C', 'D']);
+		// the same scene panned 300 px right and 100 px down accepts the same set
+		const panned = inputs.map((i) => ({ ...i, cx: i.cx + 300, cy: i.cy + 100 }));
+		expect(layoutSkyLabels(panned, W, H, { cull: false }).map((p) => p.label)).toEqual(labels);
+	});
 });
 
 describe('texToCanvas — screen mapping on the cylinder', () => {

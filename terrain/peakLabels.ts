@@ -512,6 +512,13 @@ export function labelEvidence(m: LabelFacts): string {
  * canvas top is dropped (nothing of it would show); one that merely runs
  * off the top or right edge is kept and clipped by the canvas.
  *
+ * `cull: false` turns the canvas tests off: every input is a candidate,
+ * wherever its anchor is. Collisions depend only on how far apart anchors are,
+ * so the accepted set is then a function of the view's SCALE alone — panning
+ * moves the labels without ever changing which ones show. The host pays for it
+ * by clipping (and by passing its off-screen anchors in). An input may carry
+ * its own `pillH` / `leader`, so one layout can hold labels of two styles.
+ *
  * Geometry (screen coordinates, y down): anchor A = (cx, cy); origin
  * O = (cx, cy − leader); axis direction u = (cos θ, −sin θ); the pill is the
  * rectangle along the axis from O for `pillW`, thickness `pillH` on the
@@ -537,6 +544,10 @@ export interface SkyLabelInput {
 	cy: number;
 	pillW: number;
 	id?: string;
+	/** this label's own pill thickness; default: the layout's `pillH` */
+	pillH?: number;
+	/** this label's own leader length; default: the layout's `leader` */
+	leader?: number;
 }
 
 export interface SkyLayoutOptions {
@@ -550,13 +561,19 @@ export interface SkyLayoutOptions {
 	 * chrome): a pill that would cover one is skipped, like a pill-pill
 	 * collision — the control stays visible and grabbable */
 	avoid?: { x: number; y: number; r: number }[];
+	/** false = no canvas tests (anchor in view, slat starting above the top):
+	 * the accepted set then depends on the view's scale only, not on its pan.
+	 * Default true. */
+	cull?: boolean;
 }
 
 export const SKY_LABEL_ANGLE_DEG = 45;
 
 /** Do two same-angle pills overlap? Parallel rectangles: overlap iff their
- * projections overlap along BOTH the axis (u) and the normal (n). */
-function slatsOverlap(a: SkyLabel, b: SkyLabel, gap: number): boolean {
+ * projections overlap along BOTH the axis (u) and the normal (n). Exported
+ * for hosts that place slats of their own among the laid-out ones (the zoom
+ * view's rails) and must answer the question the same way. */
+export function slatsOverlap(a: SkyLabel, b: SkyLabel, gap: number): boolean {
 	const cos = Math.cos(a.angle);
 	const sin = Math.sin(a.angle);
 	const dx = b.ox - a.ox;
@@ -564,8 +581,9 @@ function slatsOverlap(a: SkyLabel, b: SkyLabel, gap: number): boolean {
 	const along = dx * cos - dy * sin; // b's origin in a's axis frame
 	const across = dx * sin + dy * cos; // + = down-right of a's axis
 	const alongOverlap = along < a.pillW + gap && along + b.pillW > -gap;
-	// a's band spans across ∈ [−pillH, 0]; b's spans [across − pillH, across]
-	const acrossOverlap = across < a.pillH + gap && across > -(b.pillH + gap);
+	// a's band spans across ∈ [−a.pillH, 0]; b's spans [across − b.pillH, across]
+	// (each pill's own thickness: a layout may mix two label styles)
+	const acrossOverlap = across < b.pillH + gap && across > -(a.pillH + gap);
 	return alongOverlap && acrossOverlap;
 }
 
@@ -597,12 +615,13 @@ export function layoutSkyLabels<T extends SkyLabelInput>(
 	const leader = opts.leader ?? 12;
 	const minGapX = opts.minGapX ?? 0;
 	const angle = ((opts.angleDeg ?? SKY_LABEL_ANGLE_DEG) * Math.PI) / 180;
+	const cull = opts.cull ?? true;
 	const placed: (T & SkyLabel)[] = [];
 	for (const i of inputs) {
-		if (i.cx < 0 || i.cx > W || i.cy < 0 || i.cy > H) continue;
-		const c: T & SkyLabel = { ...i, pillH, angle, ox: i.cx, oy: i.cy - leader };
+		if (cull && (i.cx < 0 || i.cx > W || i.cy < 0 || i.cy > H)) continue;
+		const c: T & SkyLabel = { ...i, pillH: i.pillH ?? pillH, angle, ox: i.cx, oy: i.cy - (i.leader ?? leader) };
 		// nothing of a slat that starts above the top edge would show
-		if (c.oy - pillH * Math.cos(angle) < 2) continue;
+		if (cull && c.oy - c.pillH * Math.cos(angle) < 2) continue;
 		if (placed.some((p) => Math.abs(p.cx - c.cx) < minGapX || slatsOverlap(p, c, gap))) continue;
 		if (opts.avoid?.some((k) => slatCoversCircle(c, k, gap))) continue;
 		placed.push(c);
